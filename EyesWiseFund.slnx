@@ -1,3 +1,11 @@
 <Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/backend-dotnet/">
+    <Project Path="src/backend-dotnet/EyesWise.Api/EyesWise.Api.csproj" />
+    <Project Path="src/backend-dotnet/EyesWise.Application/EyesWise.Application.csproj" />
+    <Project Path="src/backend-dotnet/EyesWise.Domain/EyesWise.Domain.csproj" />
+    <Project Path="src/backend-dotnet/EyesWise.Infrastructure/EyesWise.Infrastructure.csproj" />
+    <Project Path="src/backend-dotnet/EyesWise.RealTime/EyesWise.RealTime.csproj" />
+  </Folder>
   <Project Path="Myweb/Myweb.csproj" Id="3a3d0c53-5407-483d-bc42-dc44b625f0db" />
 </Solution>
