@@ -1,7 +1,6 @@
 ﻿using EyesWise.Domain.Entities;
 using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.EntityFrameworkCore.Migrations;
-using System;
 
 #nullable disable
 
@@ -72,11 +71,21 @@ namespace EyesWise.Infrastructure.Migrations
                 schema: "Market",
                 table: "Symbols",
                 column: "Ticker");
+
+            // ✅ اجرای دستور SQL خام برای ساخت Columnstore Index
+            migrationBuilder.Sql(@"
+                CREATE NONCLUSTERED COLUMNSTORE INDEX IX_DailyCandles_Analytics
+                ON [History].[DailyCandles] (SymbolId, TradeDate, [Close], FinalPrice, Volume, Value);
+            ");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(@"
+                DROP INDEX IF EXISTS IX_DailyCandles_Analytics ON [History].[DailyCandles];
+            ");
+
             migrationBuilder.DropTable(
                 name: "DailyCandles",
                 schema: "History");
@@ -86,6 +95,4 @@ namespace EyesWise.Infrastructure.Migrations
                 schema: "Market");
         }
     }
-
-    
 }
