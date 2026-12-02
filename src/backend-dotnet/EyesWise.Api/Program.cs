@@ -6,20 +6,26 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 
-#region Add services For Db Configs
-// ---------------------------------------------------
-// Add services For Db Configs
-// ---------------------------------------------------
+#region Add CORS
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendPolicy", policy =>
+    {
+        policy.WithOrigins("http://localhost:3000")
+              .AllowAnyHeader()
+              .AllowAnyMethod()
+              .AllowCredentials(); // الزامی برای اتصال SignalR WebSockets
+    });
+});
+#endregion
+
+#region Add Services For Db Configs
 
 builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-
-//builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
-//    options.UseSqlServer(
-//        builder.Configuration.GetConnectionString("DefaultConnection"),
-//        sqlOptions => sqlOptions.EnableRetryOnFailure()
-//    ));
-
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        sqlOptions => sqlOptions.EnableRetryOnFailure()
+        ));
 #endregion
 
 builder.Services.AddOpenApi();
@@ -32,7 +38,10 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+app.UseCors("FrontendPolicy");
+
 app.UseHttpsRedirection();
+
 
 var summaries = new[]
 {
