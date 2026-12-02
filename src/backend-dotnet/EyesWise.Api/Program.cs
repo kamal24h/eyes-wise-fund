@@ -1,7 +1,27 @@
+using EyesWise.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+
+#region Add services For Db Configs
+// ---------------------------------------------------
+// Add services For Db Configs
+// ---------------------------------------------------
+
+builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+//builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
+//    options.UseSqlServer(
+//        builder.Configuration.GetConnectionString("DefaultConnection"),
+//        sqlOptions => sqlOptions.EnableRetryOnFailure()
+//    ));
+
+#endregion
+
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
