@@ -3,8 +3,8 @@
   "WorkspaceRootPath": "D:\\Projects\\eyes-wise-fund\\src\\backend-dotnet\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{9837940A-7787-5187-41BE-5D0035C99DE3}|EyesWise.Api\\EyesWise.Api.csproj|d:\\projects\\eyes-wise-fund\\src\\backend-dotnet\\eyeswise.api\\eyeswise.api.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|",
-      "RelativeMoniker": "D:0:0:{9837940A-7787-5187-41BE-5D0035C99DE3}|EyesWise.Api\\EyesWise.Api.csproj|solutionrelative:eyeswise.api\\eyeswise.api.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|"
+      "AbsoluteMoniker": "D:0:0:{44CC6037-E433-4210-EA2B-16AD4432841A}|EyesWise.RealTime\\EyesWise.RealTime.csproj|d:\\projects\\eyes-wise-fund\\src\\backend-dotnet\\eyeswise.realtime\\eyeswise.realtime.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|",
+      "RelativeMoniker": "D:0:0:{44CC6037-E433-4210-EA2B-16AD4432841A}|EyesWise.RealTime\\EyesWise.RealTime.csproj|solutionrelative:eyeswise.realtime\\eyeswise.realtime.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|"
     }
   ],
   "DocumentGroupContainers": [
@@ -14,8 +14,21 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": 5,
+          "SelectedChildIndex": 0,
           "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "EyesWise.RealTime",
+              "DocumentMoniker": "D:\\Projects\\eyes-wise-fund\\src\\backend-dotnet\\EyesWise.RealTime\\EyesWise.RealTime.csproj",
+              "RelativeDocumentMoniker": "EyesWise.RealTime\\EyesWise.RealTime.csproj",
+              "ToolTip": "D:\\Projects\\eyes-wise-fund\\src\\backend-dotnet\\EyesWise.RealTime\\EyesWise.RealTime.csproj",
+              "RelativeToolTip": "EyesWise.RealTime\\EyesWise.RealTime.csproj",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAkAAAAXAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
+              "WhenOpened": "2026-12-03T18:05:31.846Z",
+              "EditorCaption": ""
+            },
             {
               "$type": "Bookmark",
               "Name": "ST:129:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
@@ -35,19 +48,6 @@
             {
               "$type": "Bookmark",
               "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 0,
-              "Title": "EyesWise.Api",
-              "DocumentMoniker": "D:\\Projects\\eyes-wise-fund\\src\\backend-dotnet\\EyesWise.Api\\EyesWise.Api.csproj",
-              "RelativeDocumentMoniker": "EyesWise.Api\\EyesWise.Api.csproj",
-              "ToolTip": "D:\\Projects\\eyes-wise-fund\\src\\backend-dotnet\\EyesWise.Api\\EyesWise.Api.csproj",
-              "RelativeToolTip": "EyesWise.Api\\EyesWise.Api.csproj",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAYAAAASAAAAAAAAAA==",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
-              "WhenOpened": "2026-12-03T09:34:06.865Z",
-              "EditorCaption": ""
             }
           ]
         }

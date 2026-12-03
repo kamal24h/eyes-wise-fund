@@ -1,4 +1,5 @@
 using EyesWise.Application.Interfaces;
+using EyesWise.Infrastructure.BackgroundJobs;
 using EyesWise.Infrastructure.Caching;
 using EyesWise.Infrastructure.Persistence;
 using EyesWise.Infrastructure.Repositories; // ✅ فضای نام ریپازیتوری را اضافه کنید
@@ -18,6 +19,12 @@ public static class DependencyInjection
             options.UseSqlServer(
                 configuration.GetConnectionString("DefaultConnection"),
                 b => b.MigrationsAssembly(typeof(EyesWiseDbContext).Assembly.FullName)));
+        
+        //services.AddDbContextPool<EyesWiseDbContext>(options =>
+        //    options.UseSqlServer(
+        //        configuration.GetConnectionString("DefaultConnection"),
+        //        sqlOptions => sqlOptions.EnableRetryOnFailure()
+        //        ));
 
         // 2. ثبت Redis
         var redisConn = configuration.GetConnectionString("Redis") ?? "localhost:6379";
@@ -29,6 +36,9 @@ public static class DependencyInjection
         // 3. ثبت سرویس‌های داده و کش
         services.AddScoped<ITickBulkRepository, TickBulkRepository>(); // ✅ خطی که جا افتاده بود
         services.AddSingleton<IMarketCacheService, MarketCacheService>();
+
+        //4. بکگراند جاب
+        services.AddHostedService<RedisStreamPersistenceWorker>();
 
         return services;
     }

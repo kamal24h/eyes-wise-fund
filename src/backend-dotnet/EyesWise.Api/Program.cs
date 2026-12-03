@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using Scalar.AspNetCore;
 
-using System.Configuration;
+using EyesWise.Infrastructure;
 using EyesWise.Api.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,24 +27,7 @@ builder.Services.AddCors(options =>
 });
 #endregion
 
-#region Add Services For Db Configs
-
-builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        sqlOptions => sqlOptions.EnableRetryOnFailure()
-        ));
-#endregion
-
-var redisConn = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-var redisOptions = ConfigurationOptions.Parse(redisConn);
-redisOptions.AbortOnConnectFail = false;
-
-builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
-
-// 3. ثبت سرویس‌های داده و کش
-builder.Services.AddScoped<ITickBulkRepository, TickBulkRepository>(); // ✅ خطی که جا افتاده بود
-builder.Services.AddSingleton<IMarketCacheService, MarketCacheService>();
+DependencyInjection.AddInfrastructure(builder.Services, builder.Configuration);
 
 builder.Services.AddOpenApi();
 builder.Services.AddEndpointsApiExplorer();
