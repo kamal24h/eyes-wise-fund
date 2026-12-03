@@ -32,6 +32,9 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// ✅ اعمال خودکار Migration و تزریق داده‌های اولیه هنگام بالا آمدن سرور
+await app.Services.InitializeDatabaseAsync();
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {

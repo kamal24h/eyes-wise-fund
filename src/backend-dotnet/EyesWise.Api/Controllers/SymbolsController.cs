@@ -5,6 +5,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EyesWise.Api.Controllers;
 
+// DTO منطبق با اینترفیس CandleData در فرانت‌اند Next.js
+public record CandleResponseDto(
+    string Time,
+    double Open,
+    double High,
+    double Low,
+    double Close,
+    long Volume
+);
+
 [ApiController]
 [Route("api/[controller]")]
 public class SymbolsController : ControllerBase
@@ -17,7 +27,7 @@ public class SymbolsController : ControllerBase
         _dbContext = dbContext;
         _cacheService = cacheService;
     }
-
+    
     // 1. دریافت لیست نمادهای فعال (مناسب برای جستجو و کش سمت کلاینت)
     [HttpGet]
     public async Task<IActionResult> GetAllSymbols([FromQuery] string? search, CancellationToken ct)
@@ -81,4 +91,52 @@ public class SymbolsController : ControllerBase
 
         return Ok(liveStates);
     }
+
+    // 4. دریافت تاریخچه کندل‌های روزانه یک نماد برای رسم نمودار تکنیکال
+    [HttpGet("{isin}/candles")]
+    public async Task<IActionResult> GetSymbolCandles(string isin, [FromQuery] int days = 365, CancellationToken ct = default)
+    {
+        // محدود کردن بازه درخواستی بین 10 روز تا 10 سال (3650 روز)
+        var safeDays = Math.Clamp(days, 10, 3650);
+        var fromDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-safeDays));
+
+        // 1. پیدا کردن شناسه عددی نماد (SymbolId)
+        var symbolId = await _dbContext.Symbols
+            .AsNoTracking()
+            .Where(s => s.Isin == isin)
+            .Select(s => (int?)s.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (symbolId is null)
+            return NotFound(new { Message = "نماد مورد نظر یافت نشد." });
+
+        // 2. خواندن بهینه کندل‌ها با استفاده از ایندکس ترکیبی (SymbolId, TradeDate) و Columnstore
+        var rawCandles = await _dbContext.DailyCandles
+            .AsNoTracking()
+            .Where(c => c.SymbolId == symbolId.Value && c.TradeDate >= fromDate)
+            .OrderBy(c => c.TradeDate) // الزامی: Lightweight Charts داده‌های مرتب صعودی می‌خواهد
+            .Select(c => new
+            {
+                c.TradeDate,
+                c.Open,
+                c.High,
+                c.Low,
+                c.Close,
+                c.Volume
+            })
+            .ToListAsync(ct);
+
+        // 3. فرمت‌دهی تاریخ به استاندارد ISO (yyyy-MM-dd) مورد نیاز TradingView
+        var response = rawCandles.Select(c => new CandleResponseDto(
+            Time: c.TradeDate.ToString("yyyy-MM-dd"),
+            Open: c.Open,
+            High: c.High,
+            Low: c.Low,
+            Close: c.Close,
+            Volume: c.Volume
+        ));
+
+        return Ok(response);
+    }
+
 }

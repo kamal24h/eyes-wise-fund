@@ -4,29 +4,29 @@ services:
   # ---------------------------------------------------------------------------
   # 1. زیرساخت ذخیره‌سازی و حافظه (Infrastructure)
   # ---------------------------------------------------------------------------
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: bourse-sqlserver
-    restart: unless-stopped
-    environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=${DB_PASSWORD:-StrongPass@2026!}
-      - MSSQL_PID=Developer
-    ports:
-      - "1433:1433"
-    volumes:
-      - sqlserver_data:/var/opt/mssql
-    networks:
-      - bourse-internal
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+  # sqlserver:
+  #   image: mcr.microsoft.com/mssql/server:2022-latest
+  #   container_name: eyeswise-sqlserver
+  #   restart: unless-stopped
+  #   environment:
+  #     - ACCEPT_EULA=Y
+  #     - MSSQL_SA_PASSWORD=${DB_PASSWORD:-Operation@123}
+  #     - MSSQL_PID=Developer
+  #   ports:
+  #     - "1433:1433"
+  #   volumes:
+  #     - sqlserver_data:/var/opt/mssql
+  #   networks:
+  #     - eyeswise-internal
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 10
 
   redis:
     image: redis:7.2-alpine
-    container_name: bourse-redis
+    container_name: eyeswise-redis
     restart: unless-stopped
     # فعال‌سازی AOF برای پایداری Redis Streams در صورت ری‌استارت
     command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy noeviction
@@ -35,7 +35,7 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - bourse-internal
+      - eyeswise-internal
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -49,7 +49,7 @@ services:
     build:
       context: ./src/analytics-python
       dockerfile: Dockerfile
-    container_name: bourse-python
+    container_name: eyeswise-python
     restart: unless-stopped
     environment:
       - REDIS_URL=redis://redis:6379
@@ -58,7 +58,7 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - bourse-internal
+      - eyeswise-internal
     # پورت 8000 فقط در شبکه داخلی داکر در دسترس دات‌نت است (امنیت بالا)
 
   # ---------------------------------------------------------------------------
@@ -67,13 +67,13 @@ services:
   backend-dotnet:
     build:
       context: ./src/backend-dotnet
-      dockerfile: Bourse.Api/Dockerfile
-    container_name: bourse-dotnet
+      dockerfile: eyeswise.Api/Dockerfile
+    container_name: eyeswise-dotnet
     restart: unless-stopped
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
-      - ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=BourseDb;User Id=sa;Password=${DB_PASSWORD:-StrongPass@2026!};TrustServerCertificate=True;
+      - ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=eyeswiseDb;User Id=sa;Password=${DB_PASSWORD:-StrongPass@2026!};TrustServerCertificate=True;
       - ConnectionStrings__Redis=redis:6379
       - PythonAnalytics__BaseUrl=http://analytics-python:8000
     ports:
@@ -84,8 +84,8 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - bourse-internal
-      - bourse-public
+      - eyeswise-internal
+      - eyeswise-public
 
   # ---------------------------------------------------------------------------
   # 4. رابط کاربری (Next.js Frontend)
@@ -94,7 +94,7 @@ services:
     build:
       context: ./src/frontend-nextjs
       dockerfile: Dockerfile
-    container_name: bourse-nextjs
+    container_name: eyeswise-nextjs
     restart: unless-stopped
     environment:
       # ارتباط سمت سرور (SSR) در شبکه داخلی داکر برای سرعت حداکثری
@@ -107,12 +107,12 @@ services:
     depends_on:
       - backend-dotnet
     networks:
-      - bourse-public
+      - eyeswise-public
 
 networks:
-  bourse-internal:
+  eyeswise-internal:
     driver: bridge
-  bourse-public:
+  eyeswise-public:
     driver: bridge
 
 volumes:

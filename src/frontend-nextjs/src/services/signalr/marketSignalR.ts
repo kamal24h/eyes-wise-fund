@@ -1,0 +1,94 @@
+import * as signalR from '@microsoft/signalr';
+import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
+import { useMarketStore } from '@/store/useMarketStore';
+import { MarketTick } from '@/types/market';
+
+class MarketSignalRService {
+  private connection: signalR.HubConnection | null = null;
+  private subscribedIsins = new Set<string>();
+
+  public async start(): Promise<void> {
+    if (this.connection) return;
+
+    const hubUrl = process.env.NEXT_PUBLIC_HUB_URL || 'http://localhost:5000/hubs/market';
+
+    this.connection = new signalR.HubConnectionBuilder()
+      .withUrl(hubUrl, {
+        skipNegotiation: true, // اتصال مستقیم با WebSocket برای کاهش تاخیر
+        transport: signalR.HttpTransportType.WebSockets,
+      })
+      .withHubProtocol(new MessagePackHubProtocol()) // فعال‌سازی پروتکل باینری
+      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+      .configureLogging(signalR.LogLevel.Warning)
+      .build();
+
+    // دریافت پیام باینری از سرور (آرایه مرتب طبق [Key(0..4)] در C#)
+    this.connection.on('ReceiveTick', (rawPayload: unknown) => {
+      const tick = this.parsePayload(rawPayload);
+      if (tick) {
+        useMarketStore.getState().upsertTick(tick);
+      }
+    });
+
+    this.connection.onreconnecting(() => {
+      useMarketStore.getState().setConnectionStatus(false);
+    });
+
+    this.connection.onreconnected(async () => {
+      useMarketStore.getState().setConnectionStatus(true);
+      // عضویت مجدد در گروه‌های قبلی پس از قطع و وصل شدن شبکه
+      if (this.subscribedIsins.size > 0) {
+        await this.subscribeToWatchlist(Array.from(this.subscribedIsins));
+      }
+    });
+
+    this.connection.onclose(() => {
+      useMarketStore.getState().setConnectionStatus(false);
+    });
+
+    try {
+      await this.connection.start();
+      useMarketStore.getState().setConnectionStatus(true);
+    } catch (err) {
+      console.error('خطا در اتصال به SignalR Hub:', err);
+    }
+  }
+
+  public async subscribeToSymbol(isin: string): Promise<void> {
+    this.subscribedIsins.add(isin);
+    if (this.connection?.state === signalR.HubConnectionState.Connected) {
+      await this.connection.invoke('SubscribeToSymbol', isin);
+    }
+  }
+
+  public async unsubscribeFromSymbol(isin: string): Promise<void> {
+    this.subscribedIsins.delete(isin);
+    if (this.connection?.state === signalR.HubConnectionState.Connected) {
+      await this.connection.invoke('UnsubscribeFromSymbol', isin);
+    }
+  }
+
+  public async subscribeToWatchlist(isins: string[]): Promise<void> {
+    isins.forEach((id) => this.subscribedIsins.add(id));
+    if (this.connection?.state === signalR.HubConnectionState.Connected) {
+      await this.connection.invoke('SubscribeToWatchlist', isins);
+    }
+  }
+
+  // تبدیل آرایه باینری MessagePack به آبجکت استاندارد
+  private parsePayload(payload: unknown): MarketTick | null {
+    if (Array.isArray(payload) && payload.length >= 5) {
+      return {
+        isin: String(payload[0]),
+        lastPrice: Number(payload[1]),
+        volume: Number(payload[2]),
+        buyerPower: Number(payload[3]),
+        timestamp: Number(payload[4]),
+      };
+    }
+    return null;
+  }
+}
+
+// خروجی Singleton برای استفاده در کل اپلیکیشن
+export const marketSignalR = new MarketSignalRService();
