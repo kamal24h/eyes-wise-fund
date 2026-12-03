@@ -64,5 +64,4 @@ src/.vs
 src/Myweb/wwwroot/*
 Myweb/*
 src/backend-dotnet/.vs
-src/backend-dotnet/.vs/
-src/backend-dotnet/.vs/EyesWiseFund/DesignTimeBuild/.dtbcache.v2
+src/backend-dotnet/.vs/*

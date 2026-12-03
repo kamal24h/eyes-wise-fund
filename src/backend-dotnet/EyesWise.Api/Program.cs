@@ -1,13 +1,14 @@
 using EyesWise.Application.Interfaces;
+using EyesWise.Infrastructure;
 using EyesWise.Infrastructure.Caching;
 using EyesWise.Infrastructure.Persistence;
 using EyesWise.Infrastructure.Repositories;
+using EyesWise.RealTime;
+using EyesWise.RealTime.Hubs;
 using Microsoft.EntityFrameworkCore;
-using StackExchange.Redis;
 using Scalar.AspNetCore;
-
-using EyesWise.Infrastructure;
-using EyesWise.Api.Hubs;
+using StackExchange.Redis;
+using DependencyInjection = EyesWise.Infrastructure.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,12 +28,17 @@ builder.Services.AddCors(options =>
 });
 #endregion
 
-DependencyInjection.AddInfrastructure(builder.Services, builder.Configuration);
+//DependencyInjection.AddInfrastructure(builder.Services, builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddRealTimeServices(builder.Configuration);
 
 builder.Services.AddOpenApi();
 builder.Services.AddEndpointsApiExplorer();
 
 builder.Services.AddControllers();
+
+
+
 
 var app = builder.Build();
 
@@ -48,12 +54,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("FrontendPolicy");
 
+app.MapHub<MarketHub>("/hubs/market");
+
 app.UseHttpsRedirection();
 
-//app.UseAuthorization();
+app.UseAuthorization();
 
 app.MapControllers();
-
-app.MapHub<MarketHub>("/hubs/market");
 
 app.Run();
