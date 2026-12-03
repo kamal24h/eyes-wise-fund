@@ -1,5 +1,12 @@
+using EyesWise.Application.Interfaces;
+using EyesWise.Infrastructure.Caching;
 using EyesWise.Infrastructure.Persistence;
+using EyesWise.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
+using StackExchange.Redis;
+using Scalar.AspNetCore;
+
+using System.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,7 +35,20 @@ builder.Services.AddDbContextPool<EyesWiseDbContext>(options =>
         ));
 #endregion
 
+var redisConn = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
+var redisOptions = ConfigurationOptions.Parse(redisConn);
+redisOptions.AbortOnConnectFail = false;
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
+
+// 3. ثبت سرویس‌های داده و کش
+builder.Services.AddScoped<ITickBulkRepository, TickBulkRepository>(); // ✅ خطی که جا افتاده بود
+builder.Services.AddSingleton<IMarketCacheService, MarketCacheService>();
+
 builder.Services.AddOpenApi();
+builder.Services.AddEndpointsApiExplorer();
+
+builder.Services.AddControllers();
 
 var app = builder.Build();
 
@@ -38,36 +58,16 @@ await app.Services.InitializeDatabaseAsync();
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi();           // serves the OpenAPI document at /openapi/v1.json
+    app.MapScalarApiReference(); // interactive UI at /scalar
 }
 
 app.UseCors("FrontendPolicy");
 
 app.UseHttpsRedirection();
 
+//app.UseAuthorization();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+app.MapControllers();
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
