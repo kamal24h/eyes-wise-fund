@@ -7,6 +7,7 @@ using StackExchange.Redis;
 using Scalar.AspNetCore;
 
 using System.Configuration;
+using EyesWise.Api.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -69,5 +70,7 @@ app.UseHttpsRedirection();
 //app.UseAuthorization();
 
 app.MapControllers();
+
+app.MapHub<MarketHub>("/hubs/market");
 
 app.Run();

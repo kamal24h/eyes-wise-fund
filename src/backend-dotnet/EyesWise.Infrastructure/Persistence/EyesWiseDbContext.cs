@@ -10,6 +10,7 @@ public class EyesWiseDbContext : DbContext
 
     public DbSet<Symbol> Symbols => Set<Symbol>();
     public DbSet<DailyCandle> DailyCandles => Set<DailyCandle>();
+    public DbSet<IntradayTick> IntradayTicks => Set<IntradayTick>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,5 +34,13 @@ public class EyesWiseDbContext : DbContext
             entity.HasKey(x => new { x.SymbolId, x.TradeDate });
             entity.Property(x => x.Value).HasColumnType("decimal(20,0)");
         });
+
+        modelBuilder.Entity<IntradayTick>(entity =>
+        {
+            entity.ToTable("IntradayTicks", schema: "History");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.SymbolId, x.TradeTimeUtc });
+        });
+
     }
 }

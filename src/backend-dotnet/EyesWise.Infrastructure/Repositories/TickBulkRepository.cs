@@ -54,4 +54,39 @@ public class TickBulkRepository : ITickBulkRepository
 
         await bulkCopy.WriteToServerAsync(table, ct);
     }
+
+    public async Task BulkInsertTicksAsync(IEnumerable<IntradayTick> ticks, CancellationToken ct = default)
+    {
+        var table = new DataTable();
+        table.Columns.Add("SymbolId", typeof(int));
+        table.Columns.Add("Price", typeof(double));
+        table.Columns.Add("Volume", typeof(long));
+        table.Columns.Add("BuyVolume", typeof(long));
+        table.Columns.Add("SellVolume", typeof(long));
+        table.Columns.Add("TradeTimeUtc", typeof(DateTime));
+
+        foreach (var t in ticks)
+        {
+            table.Rows.Add(t.SymbolId, t.Price, t.Volume, t.BuyVolume, t.SellVolume, t.TradeTimeUtc);
+        }
+
+        if (table.Rows.Count == 0) return;
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(ct);
+
+        using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.TableLock, null)
+        {
+            DestinationTableName = "[History].[IntradayTicks]",
+            BatchSize = 5000,
+            BulkCopyTimeout = 60
+        };
+
+        foreach (DataColumn col in table.Columns)
+        {
+            bulkCopy.ColumnMappings.Add(col.ColumnName, col.ColumnName);
+        }
+
+        await bulkCopy.WriteToServerAsync(table, ct);
+    }
 }
