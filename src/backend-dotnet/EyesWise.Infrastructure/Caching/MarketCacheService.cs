@@ -1,4 +1,5 @@
 ﻿using EyesWise.Application.Interfaces;
+using MessagePack;
 using StackExchange.Redis;
 
 namespace EyesWise.Infrastructure.Caching;
