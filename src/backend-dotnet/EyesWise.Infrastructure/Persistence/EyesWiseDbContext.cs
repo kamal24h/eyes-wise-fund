@@ -1,5 +1,6 @@
 ﻿using EyesWise.Domain.Entities;
 using EyesWise.Domain.Entities.Fundamental;
+using EyesWise.Domain.Entities.Core;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection.Emit;
 
@@ -13,6 +14,9 @@ public class EyesWiseDbContext : DbContext
     public DbSet<DailyCandle> DailyCandles => Set<DailyCandle>();
     public DbSet<IntradayTick> IntradayTicks => Set<IntradayTick>();
     public DbSet<FinancialReport> FinancialReports => Set<FinancialReport>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<UserWatchlist> UserWatchlists => Set<UserWatchlist>();
+    public DbSet<PortfolioPosition> PortfolioPositions => Set<PortfolioPosition>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -70,5 +74,32 @@ public class EyesWiseDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
         
+        // جدول کاربران در Schema: Core
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.ToTable("Users", schema: "Core");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.Email).IsUnique();
+            entity.Property(x => x.FullName).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.Email).HasMaxLength(200).IsUnicode(false).IsRequired();
+            entity.Property(x => x.PasswordHash).HasMaxLength(256).IsRequired();
+        });
+
+        // جدول واچ لیست کاربران در Schema: Core
+        modelBuilder.Entity<UserWatchlist>(entity =>
+        {
+            entity.ToTable("UserWatchlists", schema: "Core");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.UserId, x.SymbolId }).IsUnique();
+        });
+
+        // جدول پوزیشن های پرتفوی کاربران در Schema: Core
+        modelBuilder.Entity<PortfolioPosition>(entity =>
+        {
+            entity.ToTable("PortfolioPositions", schema: "Core");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.UserId, x.SymbolId }).IsUnique();
+        });
+
     }
 }
