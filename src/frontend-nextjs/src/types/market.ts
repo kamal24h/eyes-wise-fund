@@ -25,3 +25,15 @@ export interface CandleData {
   close: number;
   volume?: number;
 }
+
+export interface OrderBookLevel {
+  count: number;
+  volume: number;
+  price: number;
+}
+
+export interface OrderBook {
+  isin: string;
+  bids: OrderBookLevel[]; // ۵ مظنه برتر خرید (تقاضا)
+  asks: OrderBookLevel[]; // ۵ مظنه برتر فروش (عرضه)
+}

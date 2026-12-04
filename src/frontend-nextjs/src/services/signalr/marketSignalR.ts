@@ -1,7 +1,7 @@
 import * as signalR from '@microsoft/signalr';
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
 import { useMarketStore } from '@/store/useMarketStore';
-import { MarketTick } from '@/types/market';
+import { MarketTick, OrderBookLevel } from '@/types/market';
 
 class MarketSignalRService {
   private connection: signalR.HubConnection | null = null;
@@ -28,6 +28,25 @@ class MarketSignalRService {
       if (tick) {
         useMarketStore.getState().upsertTick(tick);
       }
+    });
+
+    this.connection.on('ReceiveOrderBook', (rawPayload: unknown) => {
+      if (!Array.isArray(rawPayload) || rawPayload.length < 3) return;
+
+      const mapLevels = (rows: unknown): OrderBookLevel[] =>
+        Array.isArray(rows)
+          ? rows.map((r) => ({
+              count: Number(r[0]),
+              volume: Number(r[1]),
+              price: Number(r[2]),
+            }))
+          : [];
+
+      useMarketStore.getState().upsertOrderBook({
+        isin: String(rawPayload[0]),
+        bids: mapLevels(rawPayload[1]),
+        asks: mapLevels(rawPayload[2]),
+      });
     });
 
     this.connection.onreconnecting(() => {

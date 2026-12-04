@@ -56,8 +56,8 @@ public class SymbolsController : ControllerBase
 
         return Ok(symbols);
     }
-
-    // 2. دریافت اطلاعات کامل یک نماد + آخرین وضعیت زنده از Redis
+    
+    // 2. دریافت اطلاعات کامل یک نماد + آخرین وضعیت زنده + 5 مظنه خرید و فروش از Redis
     [HttpGet("{isin}")]
     public async Task<IActionResult> GetSymbolDetails(string isin, CancellationToken ct)
     {
@@ -68,15 +68,17 @@ public class SymbolsController : ControllerBase
         if (symbol is null)
             return NotFound(new { Message = "نماد مورد نظر یافت نشد." });
 
-        // خواندن آخرین قیمت و قدرت خریدار از Redis Hash در کمتر از 1 میلی‌ثانیه
-        var liveState = await _cacheService.GetLiveStateAsync(isin, ct);
-        var orderBook = await _cacheService.GetOrderBookAsync(isin, ct);
+        // اجرای هم‌زمان دو کوئری سبک Redis برای حداقل تاخیر
+        var liveStateTask = _cacheService.GetLiveStateAsync(isin, ct);
+        var orderBookTask = _cacheService.GetOrderBookAsync(isin, ct);
+
+        await Task.WhenAll(liveStateTask, orderBookTask);
 
         return Ok(new
         {
             Info = symbol,
-            Live = liveState, // اگر بازار بسته باشد یا دیتایی در Redis نباشد، null برمی‌گردد
-            OrderBook = orderBook
+            Live = await liveStateTask,
+            OrderBook = await orderBookTask
         });
     }
 
