@@ -39,7 +39,9 @@ public static class DependencyInjection
 
         //4. بکگراند جاب
         services.AddHostedService<RedisStreamPersistenceWorker>();
+        services.AddHostedService<DailyCandleAggregationWorker>();
 
         return services;
     }
+    //از سایت کدال داده های مربوط به گزارشات مالی شرکتهای بورسی را بردارم از طریق بکند و در فرانت نمایش بدم. به نظرم
 }

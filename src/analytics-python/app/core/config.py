@@ -6,6 +6,8 @@ STREAM_KEY = "stream:market:raw"
 CONSUMER_GROUP = "eyeswise_analytics_group"
 PUBSUB_CHANNEL = "market:updates"
 
+ORDERBOOK_CHANNEL = "market:orderbook"
+
 @dataclass
 class SymbolSeed:
     isin: str

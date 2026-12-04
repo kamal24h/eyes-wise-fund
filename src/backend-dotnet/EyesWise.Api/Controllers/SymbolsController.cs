@@ -70,11 +70,13 @@ public class SymbolsController : ControllerBase
 
         // خواندن آخرین قیمت و قدرت خریدار از Redis Hash در کمتر از 1 میلی‌ثانیه
         var liveState = await _cacheService.GetLiveStateAsync(isin, ct);
+        var orderBook = await _cacheService.GetOrderBookAsync(isin, ct);
 
         return Ok(new
         {
             Info = symbol,
-            Live = liveState // اگر بازار بسته باشد یا دیتایی در Redis نباشد، null برمی‌گردد
+            Live = liveState, // اگر بازار بسته باشد یا دیتایی در Redis نباشد، null برمی‌گردد
+            OrderBook = orderBook
         });
     }
 

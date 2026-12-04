@@ -52,4 +52,13 @@ public class MarketCacheService : IMarketCacheService
 
         return results;
     }
+
+    public async Task<SymbolOrderBook?> GetOrderBookAsync(string isin, CancellationToken ct = default)
+    {
+        var bytes = await _db.HashGetAsync($"symbol:orderbook:{isin}", "data");
+        if (bytes.IsNullOrEmpty) return null;
+
+        return MessagePackSerializer.Deserialize<SymbolOrderBook>((byte[])bytes!, cancellationToken: ct);
+    }
+
 }

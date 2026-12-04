@@ -1,6 +1,6 @@
 import msgpack
 import redis.asyncio as redis
-from app.core.config import STREAM_KEY, CONSUMER_GROUP, PUBSUB_CHANNEL
+from app.core.config import STREAM_KEY, CONSUMER_GROUP, PUBSUB_CHANNEL, ORDERBOOK_CHANNEL   
 
 class StreamProcessor:
     def __init__(self, redis_client: redis.Redis):
@@ -64,3 +64,27 @@ class StreamProcessor:
                     pipe.xack(STREAM_KEY, CONSUMER_GROUP, msg_id)
 
                 await pipe.execute()
+
+    async def publish_order_book(
+        r: redis.Redis,
+        isin: str,
+        bids: list[list[int | float]], # [[count, volume, price], ...] حداکثر 5 ردیف
+        asks: list[list[int | float]]  # [[count, volume, price], ...] حداکثر 5 ردیف
+    ):
+        pipe = r.pipeline()
+
+        # تضمین حداکثر 5 ردیف برتر
+        top_bids = bids[:5]
+        top_asks = asks[:5]
+
+        # بسته‌بندی باینری منطبق با OrderBookDto در C#
+        payload_array = [isin, top_bids, top_asks]
+        packed_bytes = msgpack.packb(payload_array, use_bin_type=True)
+
+        # 1. ذخیره در Redis Hash برای پاسخ‌گویی به درخواست اولیه صفحه نماد
+        pipe.hset(f"symbol:orderbook:{isin}", "data", packed_bytes)
+
+        # 2. انتشار زنده روی کانال اختصاصی Order Book
+        pipe.publish(ORDERBOOK_CHANNEL, packed_bytes)
+
+        await pipe.execute()

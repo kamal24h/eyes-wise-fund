@@ -18,6 +18,8 @@ public class RedisMarketBroadcaster : BackgroundService
     private readonly ConcurrentDictionary<string, MarketTickDto> _latestTicks = new();
     private static readonly TimeSpan BroadcastInterval = TimeSpan.FromMilliseconds(250);
     private const string PubSubChannelName = "market:updates";
+    private readonly ConcurrentDictionary<string, OrderBookDto> _latestOrderBooks = new();
+    private const string OrderBookChannelName = "market:orderbook";
 
     public RedisMarketBroadcaster(
         IConnectionMultiplexer redis,
@@ -33,6 +35,7 @@ public class RedisMarketBroadcaster : BackgroundService
     {
         var subscriber = _redis.GetSubscriber();
         var channel = RedisChannel.Literal(PubSubChannelName);
+        var obChannel = RedisChannel.Literal(OrderBookChannelName);
 
         await subscriber.SubscribeAsync(channel, (_, message) =>
         {
@@ -49,6 +52,20 @@ public class RedisMarketBroadcaster : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogError(ex, "خطا در بازگشایی بسته باینری MessagePack از کانال {Channel}", PubSubChannelName);
+            }
+        });
+
+        await subscriber.SubscribeAsync(obChannel, (_, message) =>
+        {
+            if (message.IsNullOrEmpty) return;
+            try
+            {
+                var ob = MessagePackSerializer.Deserialize<OrderBookDto>((byte[])message!, cancellationToken: stoppingToken);
+                _latestOrderBooks[ob.Isin] = ob;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "خطا در بازگشایی بسته OrderBook");
             }
         });
 
@@ -71,6 +88,15 @@ public class RedisMarketBroadcaster : BackgroundService
                     {
                         var groupName = MarketHub.GetSymbolGroup(isin);
                         sendTasks.Add(_hubContext.Clients.Group(groupName).ReceiveTick(tick));
+                    }
+                }
+
+                foreach (var isin in _latestOrderBooks.Keys.ToArray())
+                {
+                    if (_latestOrderBooks.TryRemove(isin, out var ob))
+                    {
+                        var groupName = MarketHub.GetSymbolGroup(isin);
+                        sendTasks.Add(_hubContext.Clients.Group(groupName).ReceiveOrderBook(ob));
                     }
                 }
 
