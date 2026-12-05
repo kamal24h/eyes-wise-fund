@@ -53,3 +53,8 @@ docker compose up -d --build
 docker compose up -d --scale api=3
 
 ```
+
+
+ایمیل (Email): admin@eyeswisefund.ir
+
+رمز عبور (Password): Admin@123456
