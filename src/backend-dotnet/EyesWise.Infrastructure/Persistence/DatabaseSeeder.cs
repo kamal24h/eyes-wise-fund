@@ -1,5 +1,7 @@
 using EyesWise.Application.Interfaces;
 using EyesWise.Domain.Entities;
+using EyesWise.Domain.Entities.Core;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -26,34 +28,32 @@ public static class DatabaseSeeder
                 await context.Database.MigrateAsync();
             }
 
-            // 2. بررسی وجود داده اولیه؛ اگر جدول نمادها پر است، خارج شو
-            if (await context.Symbols.AnyAsync())
+            // 2. تزریق نمادها و کندل‌های تاریخی (در صورت خالی بودن)
+            if (!await context.Symbols.AnyAsync())
             {
-                return;
+                logger.LogInformation("در حال تزریق نمادهای اولیه و تاریخچه کندل‌ها (Data Seeding)...");
+
+                var initialSymbols = new List<Symbol>
+                {
+                    new() { Isin = "IRO1FOLD0001", Ticker = "فولاد", CompanyName = "فولاد مبارکه اصفهان", SectorId = 27, TotalShares = 800_000_000_000 },
+                    new() { Isin = "IRO1IKCO0001", Ticker = "خودرو", CompanyName = "ایران خودرو", SectorId = 34, TotalShares = 301_635_792_000 },
+                    new() { Isin = "IRO1PNES0001", Ticker = "شپنا", CompanyName = "پالایش نفت اصفهان", SectorId = 23, TotalShares = 315_000_000_000 },
+                    new() { Isin = "IRO1BMLT0001", Ticker = "وبملت", CompanyName = "بانک ملت", SectorId = 57, TotalShares = 353_000_000_000 },
+                    new() { Isin = "IRO1MSMI0001", Ticker = "فملی", CompanyName = "ملی صنایع مس ایران", SectorId = 27, TotalShares = 600_000_000_000 }
+                };
+
+                await context.Symbols.AddRangeAsync(initialSymbols);
+                await context.SaveChangesAsync();
+
+                var candles = GenerateHistoricalCandles(initialSymbols, daysCount: 180);
+                await bulkRepo.BulkInsertCandlesAsync(candles);
+
+                logger.LogInformation("تزریق {SymbolCount} نماد و {CandleCount} کندل تاریخی با موفقیت انجام شد.",
+                    initialSymbols.Count, candles.Count);
             }
 
-            logger.LogInformation("در حال تزریق نمادهای اولیه و تاریخچه کندل‌ها (Data Seeding)...");
-
-            var initialSymbols = new List<Symbol>
-            {
-                new() { Isin = "IRO1FOLD0001", Ticker = "فولاد", CompanyName = "فولاد مبارکه اصفهان", SectorId = 27, TotalShares = 800_000_000_000 },
-                new() { Isin = "IRO1IKCO0001", Ticker = "خودرو", CompanyName = "ایران خودرو", SectorId = 34, TotalShares = 301_635_792_000 },
-                new() { Isin = "IRO1PNES0001", Ticker = "شپنا", CompanyName = "پالایش نفت اصفهان", SectorId = 23, TotalShares = 315_000_000_000 },
-                new() { Isin = "IRO1BMLT0001", Ticker = "وبملت", CompanyName = "بانک ملت", SectorId = 57, TotalShares = 353_000_000_000 },
-                new() { Isin = "IRO1MSMI0001", Ticker = "فملی", CompanyName = "ملی صنایع مس ایران", SectorId = 27, TotalShares = 600_000_000_000 }
-            };
-
-            await context.Symbols.AddRangeAsync(initialSymbols);
-            await context.SaveChangesAsync();
-
-            // 3. تولید 180 روز کندل تاریخی واقع‌گرایانه برای هر نماد
-            var candles = GenerateHistoricalCandles(initialSymbols, daysCount: 180);
-
-            // استفاده از SqlBulkCopy برای درج فوق‌سریع رکوردهای تاریخی
-            await bulkRepo.BulkInsertCandlesAsync(candles);
-
-            logger.LogInformation("تزریق {SymbolCount} نماد و {CandleCount} کندل تاریخی با موفقیت انجام شد.",
-                initialSymbols.Count, candles.Count);
+            // 3. تزریق کاربر ادمین و پرتفوی/دیده‌بان نمونه
+            await SeedAdminUserAsync(context, logger);
         }
         catch (Exception ex)
         {
@@ -62,13 +62,73 @@ public static class DatabaseSeeder
         }
     }
 
+    private static async Task SeedAdminUserAsync(EyesWiseDbContext context, ILogger logger)
+    {
+        const string adminEmail = "admin@eyeswisefund.ir";
+
+        if (await context.Users.AnyAsync(u => u.Email == adminEmail))
+        {
+            return;
+        }
+
+        logger.LogInformation("در حال ایجاد حساب کاربری ادمین ({Email})...", adminEmail);
+
+        var passwordHasher = new PasswordHasher<User>();
+        var adminUser = new User
+        {
+            FullName = "مدیر سیستم آیزوایزفاند",
+            Email = adminEmail,
+            Tier = SubscriptionTier.Institutional,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        adminUser.PasswordHash = passwordHasher.HashPassword(adminUser, "Admin@123456");
+
+        context.Users.Add(adminUser);
+        await context.SaveChangesAsync();
+
+        var symbols = await context.Symbols.AsNoTracking().ToListAsync();
+        var foolad = symbols.FirstOrDefault(s => s.Isin == "IRO1FOLD0001");
+        var khodro = symbols.FirstOrDefault(s => s.Isin == "IRO1IKCO0001");
+        var shepna = symbols.FirstOrDefault(s => s.Isin == "IRO1PNES0001");
+
+        if (foolad is not null && khodro is not null && shepna is not null)
+        {
+            context.UserWatchlists.AddRange(
+                new UserWatchlist { UserId = adminUser.Id, SymbolId = foolad.Id },
+                new UserWatchlist { UserId = adminUser.Id, SymbolId = khodro.Id },
+                new UserWatchlist { UserId = adminUser.Id, SymbolId = shepna.Id }
+            );
+
+            context.PortfolioPositions.AddRange(
+                new PortfolioPosition
+                {
+                    UserId = adminUser.Id,
+                    SymbolId = foolad.Id,
+                    Quantity = 50_000,
+                    AverageBuyPrice = 4120
+                },
+                new PortfolioPosition
+                {
+                    UserId = adminUser.Id,
+                    SymbolId = shepna.Id,
+                    Quantity = 30_000,
+                    AverageBuyPrice = 5950
+                }
+            );
+
+            await context.SaveChangesAsync();
+        }
+
+        logger.LogInformation("حساب کاربری ادمین با موفقیت ایجاد شد.");
+    }
+
     private static List<DailyCandle> GenerateHistoricalCandles(List<Symbol> symbols, int daysCount)
     {
         var allCandles = new List<DailyCandle>(symbols.Count * daysCount);
-        var random = new Random(42); // Seed ثابت برای تولید داده‌های قابل تکرار
+        var random = new Random(42);
         var startDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-daysCount));
 
-        // قیمت پایه متفاوت برای هر نماد
         double[] basePrices = [4200, 2850, 6100, 3400, 7500];
 
         for (int s = 0; s < symbols.Count; s++)
@@ -80,11 +140,9 @@ public static class DatabaseSeeder
             {
                 var date = startDate.AddDays(d);
 
-                // رد کردن پنج‌شنبه و جمعه (روزهای تعطیل بورس تهران)
                 if (date.DayOfWeek is DayOfWeek.Thursday or DayOfWeek.Friday)
                     continue;
 
-                // شبیه‌سازی نوسان روزانه بین -5% تا +5% (دامنه نوسان بورس)
                 double changePercent = (random.NextDouble() * 0.10) - 0.05;
                 double open = Math.Round(currentClose * (1 + ((random.NextDouble() * 0.02) - 0.01)));
                 double close = Math.Round(open * (1 + changePercent));

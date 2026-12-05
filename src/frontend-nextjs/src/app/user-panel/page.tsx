@@ -2,9 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Briefcase, LogOut, Star, UserCheck } from 'lucide-react';
+import {
+  Briefcase,
+  LogOut,
+  PlusCircle,
+  Star,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
 import { useMarketStore } from '@/store/useMarketStore';
 import { marketSignalR } from '@/services/signalr/marketSignalR';
+import { SymbolInfo } from '@/types/market';
 
 interface UserProfile {
   id: number;
@@ -20,22 +28,46 @@ interface PortfolioItem {
   averageBuyPrice: number;
 }
 
+interface WatchlistItem {
+  id: number;
+  isin: string;
+  ticker: string;
+  companyName: string;
+}
+
 export default function UserPanelPage() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
+  const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+  const [availableSymbols, setAvailableSymbols] = useState<SymbolInfo[]>([]);
 
-  // فرم ورود / ثبت‌نام
+  // استیت‌های فرم ثبت دارایی جدید در پرتفوی
+  const [selectedIsin, setSelectedIsin] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [avgPrice, setAvgPrice] = useState('');
+  const [formMsg, setFormMsg] = useState('');
+
+  // استیت‌های فرم ورود / ثبت‌نام
   const [isRegister, setIsRegister] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [authError, setAuthError] = useState('');
 
   const ticks = useMarketStore((state) => state.ticks);
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
   useEffect(() => {
+    // دریافت لیست نمادها برای منوی کشویی فرم ثبت پرتفوی
+    fetch(`${apiUrl}/api/symbols`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list: SymbolInfo[]) => {
+        setAvailableSymbols(list);
+        if (list.length > 0) setSelectedIsin(list[0].isin);
+      })
+      .catch(() => {});
+
     const savedToken = localStorage.getItem('ew_token');
     const savedUser = localStorage.getItem('ew_user');
     if (savedToken && savedUser) {
@@ -43,27 +75,90 @@ export default function UserPanelPage() {
       setUser(JSON.parse(savedUser));
       fetchDashboard(savedToken);
     }
-  }, []);
+  }, [apiUrl]);
 
   async function fetchDashboard(jwt: string) {
     const res = await fetch(`${apiUrl}/api/auth/dashboard`, {
       headers: { Authorization: `Bearer ${jwt}` },
     });
+
     if (res.ok) {
       const data = await res.json();
-      setPortfolio(data.portfolio ?? []);
+      const loadedPortfolio: PortfolioItem[] = data.portfolio ?? [];
+      const loadedWatchlist: WatchlistItem[] = data.watchlist ?? [];
 
-      const isins = (data.portfolio ?? []).map((p: PortfolioItem) => p.isin);
-      if (isins.length > 0) {
+      setPortfolio(loadedPortfolio);
+      setWatchlist(loadedWatchlist);
+
+      // اشتراک زنده در SignalR برای تمام نمادهای پرتفوی و دیده‌بان
+      const allIsins = Array.from(
+        new Set([
+          ...loadedPortfolio.map((p) => p.isin),
+          ...loadedWatchlist.map((w) => w.isin),
+        ])
+      );
+
+      if (allIsins.length > 0) {
         await marketSignalR.start();
-        await marketSignalR.subscribeToWatchlist(isins);
+        await marketSignalR.subscribeToWatchlist(allIsins);
       }
+    }
+  }
+
+  async function handleAddPortfolio(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !selectedIsin) return;
+    setFormMsg('');
+
+    const res = await fetch(`${apiUrl}/api/auth/portfolio`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        isin: selectedIsin,
+        quantity: Number(quantity),
+        averageBuyPrice: Number(avgPrice),
+      }),
+    });
+
+    const data = await res.json();
+    if (res.ok) {
+      setFormMsg(data.message || 'دارایی با موفقیت ثبت شد.');
+      setQuantity('');
+      setAvgPrice('');
+      await fetchDashboard(token);
+    } else {
+      setFormMsg(data.message || 'خطا در ثبت دارایی');
+    }
+  }
+
+  async function handleRemovePortfolio(isin: string) {
+    if (!token) return;
+    const res = await fetch(`${apiUrl}/api/auth/portfolio/${encodeURIComponent(isin)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      setPortfolio((prev) => prev.filter((p) => p.isin !== isin));
+    }
+  }
+
+  async function handleRemoveWatchlist(isin: string) {
+    if (!token) return;
+    const res = await fetch(`${apiUrl}/api/auth/watchlist/${encodeURIComponent(isin)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      setWatchlist((prev) => prev.filter((w) => w.isin !== isin));
     }
   }
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
+    setAuthError('');
     const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
     const body = isRegister ? { fullName, email, password } : { email, password };
 
@@ -75,7 +170,7 @@ export default function UserPanelPage() {
 
     const data = await res.json();
     if (!res.ok) {
-      setError(data.message || 'خطا در احراز هویت');
+      setAuthError(data.message || 'خطا در احراز هویت');
       return;
     }
 
@@ -92,9 +187,9 @@ export default function UserPanelPage() {
     setToken(null);
     setUser(null);
     setPortfolio([]);
+    setWatchlist([]);
   }
 
-  // نمایش فرم ورود/ثبت‌نام در صورت عدم احراز هویت
   if (!token || !user) {
     return (
       <div className="flex min-h-[80vh] items-center justify-center p-4">
@@ -106,9 +201,9 @@ export default function UserPanelPage() {
             برای مدیریت پرتفوی لحظه‌ای و دیده‌بان شخصی وارد شوید
           </p>
 
-          {error && (
+          {authError && (
             <div className="mt-4 rounded-lg bg-rose-500/10 p-3 text-xs text-rose-400">
-              {error}
+              {authError}
             </div>
           )}
 
@@ -171,7 +266,7 @@ export default function UserPanelPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-      {/* کارت پروفایل کاربر */}
+      {/* هدر پروفایل کاربر */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900 p-5 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3.5">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
@@ -197,6 +292,71 @@ export default function UserPanelPage() {
         </div>
       </div>
 
+      {/* فرم افزودن یا به‌روزرسانی دارایی در پرتفوی */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
+        <div className="mb-4 flex items-center gap-2">
+          <PlusCircle className="h-5 w-5 text-emerald-400" />
+          <h2 className="text-base font-bold text-white">ثبت یا ویرایش دارایی در پرتفوی</h2>
+        </div>
+
+        <form onSubmit={handleAddPortfolio} className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-slate-400">انتخاب نماد</label>
+            <select
+              value={selectedIsin}
+              onChange={(e) => setSelectedIsin(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {availableSymbols.map((s) => (
+                <option key={s.isin} value={s.isin}>
+                  {s.ticker} - {s.companyName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-slate-400">تعداد سهام</label>
+            <input
+              type="number"
+              min="1"
+              required
+              placeholder="مثلاً 10000"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-slate-400">میانگین قیمت خرید (ریال)</label>
+            <input
+              type="number"
+              min="1"
+              step="any"
+              required
+              placeholder="مثلاً 4150"
+              value={avgPrice}
+              onChange={(e) => setAvgPrice(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-end">
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-emerald-500 py-2.5 font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+            >
+              ثبت در پرتفوی
+            </button>
+          </div>
+        </form>
+
+        {formMsg && (
+          <p className="mt-3 text-xs text-emerald-400">{formMsg}</p>
+        )}
+      </div>
+
       {/* جدول پرتفوی زنده */}
       <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
         <div className="mb-4 flex items-center gap-2">
@@ -206,11 +366,7 @@ export default function UserPanelPage() {
 
         {portfolio.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-800 py-8 text-center text-xs text-slate-400">
-            هنوز سهمی در پرتفوی شما ثبت نشده است. از{' '}
-            <Link href="/market" className="text-emerald-400 underline">
-              تابلو بازار
-            </Link>{' '}
-            نمادهای خود را اضافه کنید.
+            هنوز سهمی در پرتفوی شما ثبت نشده است. از فرم بالا اولین دارایی خود را اضافه کنید.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -221,29 +377,89 @@ export default function UserPanelPage() {
                   <th className="py-3">تعداد</th>
                   <th className="py-3">میانگین خرید</th>
                   <th className="py-3">قیمت زنده</th>
+                  <th className="py-3">ارزش روز (ریال)</th>
                   <th className="py-3">سود / زیان لحظه‌ای</th>
+                  <th className="py-3 text-center">حذف</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {portfolio.map((pos) => {
                   const livePrice = ticks[pos.isin]?.lastPrice ?? pos.averageBuyPrice;
+                  const currentValue = livePrice * pos.quantity;
                   const pnl = (livePrice - pos.averageBuyPrice) * pos.quantity;
                   const pnlPct = ((livePrice - pos.averageBuyPrice) / pos.averageBuyPrice) * 100;
 
                   return (
-                    <tr key={pos.isin}>
-                      <td className="py-3 font-bold text-white">{pos.ticker}</td>
+                    <tr key={pos.isin} className="hover:bg-slate-800/30">
+                      <td className="py-3 font-bold">
+                        <Link href={`/symbols/${pos.isin}`} className="text-white hover:text-emerald-400">
+                          {pos.ticker}
+                        </Link>
+                      </td>
                       <td className="py-3 font-mono">{pos.quantity.toLocaleString('fa-IR')}</td>
                       <td className="py-3 font-mono">{pos.averageBuyPrice.toLocaleString('fa-IR')}</td>
                       <td className="py-3 font-mono text-white">{livePrice.toLocaleString('fa-IR')}</td>
+                      <td className="py-3 font-mono text-slate-200">{Math.round(currentValue).toLocaleString('fa-IR')}</td>
                       <td className={`py-3 font-mono font-bold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {pnl.toLocaleString('fa-IR')} ({pnlPct.toFixed(1)}٪)
+                        {Math.round(pnl).toLocaleString('fa-IR')} ({pnlPct.toFixed(1)}٪)
+                      </td>
+                      <td className="py-3 text-center">
+                        <button
+                          onClick={() => handleRemovePortfolio(pos.isin)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-400"
+                          title="حذف از پرتفوی"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* بخش دیده‌بان شخصی کاربر */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
+        <div className="mb-4 flex items-center gap-2">
+          <Star className="h-5 w-5 text-amber-400" />
+          <h2 className="text-base font-bold text-white">دیده‌بان شخصی من</h2>
+        </div>
+
+        {watchlist.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-800 py-6 text-center text-xs text-slate-400">
+            دیده‌بان شخصی شما خالی است. در صفحه هر نماد روی دکمه «افزودن به دیده‌بان» کلیک کنید.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+            {watchlist.map((item) => {
+              const liveTick = ticks[item.isin];
+              return (
+                <div
+                  key={item.isin}
+                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3.5"
+                >
+                  <div>
+                    <Link href={`/symbols/${item.isin}`} className="text-sm font-bold text-white hover:text-emerald-400">
+                      {item.ticker}
+                    </Link>
+                    <p className="text-[11px] text-slate-400">{item.companyName}</p>
+                    <p className="mt-1 font-mono text-xs text-emerald-400">
+                      {liveTick ? `${liveTick.lastPrice.toLocaleString('fa-IR')} ریال` : 'در انتظار نرخ...'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleRemoveWatchlist(item.isin)}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
+                    title="حذف از دیده‌بان"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

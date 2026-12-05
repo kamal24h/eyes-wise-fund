@@ -12,6 +12,8 @@ namespace EyesWise.Api.Controllers;
 
 public record RegisterDto(string FullName, string Email, string Password);
 public record LoginDto(string Email, string Password);
+public record WatchlistToggleDto(string Isin);
+public record UpsertPortfolioDto(string Isin, long Quantity, double AverageBuyPrice);
 
 [ApiController]
 [Route("api/[controller]")]
@@ -80,6 +82,136 @@ public class AuthController : ControllerBase
         return Ok(new { Watchlist = watchlist, Portfolio = portfolio });
     }
 
+    // 1. افزودن نماد به دیده‌بان شخصی کاربر
+    [Authorize]
+    [HttpPost("watchlist")]
+    public async Task<IActionResult> AddToWatchlist([FromBody] WatchlistToggleDto dto, CancellationToken ct)
+    {
+        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var normalizedIsin = dto.Isin.Trim().ToUpperInvariant();
+
+        var symbol = await _db.Symbols
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Isin == normalizedIsin, ct);
+
+        if (symbol is null)
+            return NotFound(new { Message = "نماد مورد نظر یافت نشد." });
+
+        var exists = await _db.UserWatchlists
+            .AnyAsync(w => w.UserId == userId && w.SymbolId == symbol.Id, ct);
+
+        if (exists)
+            return Ok(new { Message = "این نماد قبلاً در دیده‌بان شما ثبت شده است." });
+
+        _db.UserWatchlists.Add(new UserWatchlist
+        {
+            UserId = userId,
+            SymbolId = symbol.Id,
+            AddedAtUtc = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync(ct);
+        return Ok(new { Message = $"نماد {symbol.Ticker} به دیده‌بان اضافه شد.", symbol.Isin, symbol.Ticker });
+    }
+
+    // 2. حذف نماد از دیده‌بان شخصی کاربر
+    [Authorize]
+    [HttpDelete("watchlist/{isin}")]
+    public async Task<IActionResult> RemoveFromWatchlist(string isin, CancellationToken ct)
+    {
+        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var normalizedIsin = isin.Trim().ToUpperInvariant();
+
+        var item = await _db.UserWatchlists
+            .Include(w => w.Symbol)
+            .FirstOrDefaultAsync(w => w.UserId == userId && w.Symbol.Isin == normalizedIsin, ct);
+
+        if (item is null)
+            return NotFound(new { Message = "نماد در دیده‌بان شما یافت نشد." });
+
+        _db.UserWatchlists.Remove(item);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { Message = $"نماد {item.Symbol.Ticker} از دیده‌بان حذف شد." });
+    }
+
+    // 3. ثبت یا به‌روزرسانی دارایی در پرتفوی کاربر (Upsert)
+    [Authorize]
+    [HttpPost("portfolio")]
+    public async Task<IActionResult> UpsertPortfolioPosition([FromBody] UpsertPortfolioDto dto, CancellationToken ct)
+    {
+        if (dto.Quantity <= 0 || dto.AverageBuyPrice <= 0)
+            return BadRequest(new { Message = "تعداد سهام و قیمت خرید باید بزرگ‌تر از صفر باشند." });
+
+        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var normalizedIsin = dto.Isin.Trim().ToUpperInvariant();
+
+        var symbol = await _db.Symbols
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Isin == normalizedIsin, ct);
+
+        if (symbol is null)
+            return NotFound(new { Message = "نماد مورد نظر یافت نشد." });
+
+        var existingPosition = await _db.PortfolioPositions
+            .FirstOrDefaultAsync(p => p.UserId == userId && p.SymbolId == symbol.Id, ct);
+
+        if (existingPosition is null)
+        {
+            existingPosition = new PortfolioPosition
+            {
+                UserId = userId,
+                SymbolId = symbol.Id,
+                Quantity = dto.Quantity,
+                AverageBuyPrice = dto.AverageBuyPrice,
+                UpdatedAtUtc = DateTime.UtcNow
+            };
+            _db.PortfolioPositions.Add(existingPosition);
+        }
+        else
+        {
+            // به‌روزرسانی تعداد و میانگین قیمت تمام‌شده
+            existingPosition.Quantity = dto.Quantity;
+            existingPosition.AverageBuyPrice = dto.AverageBuyPrice;
+            existingPosition.UpdatedAtUtc = DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            Message = $"موقعیت معاملاتی {symbol.Ticker} در پرتفوی ثبت شد.",
+            Position = new
+            {
+                symbol.Isin,
+                symbol.Ticker,
+                existingPosition.Quantity,
+                existingPosition.AverageBuyPrice
+            }
+        });
+    }
+
+    // 4. حذف کامل یک نماد از پرتفوی کاربر
+    [Authorize]
+    [HttpDelete("portfolio/{isin}")]
+    public async Task<IActionResult> RemoveFromPortfolio(string isin, CancellationToken ct)
+    {
+        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var normalizedIsin = isin.Trim().ToUpperInvariant();
+
+        var position = await _db.PortfolioPositions
+            .Include(p => p.Symbol)
+            .FirstOrDefaultAsync(p => p.UserId == userId && p.Symbol.Isin == normalizedIsin, ct);
+
+        if (position is null)
+            return NotFound(new { Message = "این نماد در پرتفوی شما وجود ندارد." });
+
+        _db.PortfolioPositions.Remove(position);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { Message = $"نماد {position.Symbol.Ticker} از پرتفوی حذف شد." });
+    }
+
     private string GenerateToken(User user)
     {
         var claims = new[]
@@ -103,4 +235,5 @@ public class AuthController : ControllerBase
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+
 }

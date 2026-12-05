@@ -17,10 +17,108 @@ namespace EyesWise.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.PortfolioPosition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<double>("AverageBuyPrice")
+                        .HasColumnType("float");
+
+                    b.Property<long>("Quantity")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SymbolId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SymbolId");
+
+                    b.HasIndex("UserId", "SymbolId")
+                        .IsUnique();
+
+                    b.ToTable("PortfolioPositions", "Core");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.User", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.ToTable("Users", "Core");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.UserWatchlist", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AddedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SymbolId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SymbolId");
+
+                    b.HasIndex("UserId", "SymbolId")
+                        .IsUnique();
+
+                    b.ToTable("UserWatchlists", "Core");
+                });
 
             modelBuilder.Entity("EyesWise.Domain.Entities.DailyCandle", b =>
                 {
@@ -57,6 +155,99 @@ namespace EyesWise.Infrastructure.Migrations
                     b.HasKey("SymbolId", "TradeDate");
 
                     b.ToTable("DailyCandles", "History");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Fundamental.FinancialReport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CodalTracingNo")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<decimal>("Eps")
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<int>("FiscalYear")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("GrossProfit")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<bool>("IsAudited")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("NetProfit")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("OperatingProfit")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int>("PeriodMonths")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("PublishDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Revenue")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("ShareholdersEquity")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int>("SymbolId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("TotalAssets")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("TotalLiabilities")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SymbolId", "FiscalYear", "PeriodMonths", "IsAudited")
+                        .IsUnique();
+
+                    b.ToTable("FinancialReports", "Fundamental");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.IntradayTick", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BuyVolume")
+                        .HasColumnType("bigint");
+
+                    b.Property<double>("Price")
+                        .HasColumnType("float");
+
+                    b.Property<long>("SellVolume")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SymbolId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("TradeTimeUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("Volume")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SymbolId", "TradeTimeUtc");
+
+                    b.ToTable("IntradayTicks", "History");
                 });
 
             modelBuilder.Entity("EyesWise.Domain.Entities.Symbol", b =>
@@ -103,6 +294,62 @@ namespace EyesWise.Infrastructure.Migrations
                     b.HasIndex("Ticker");
 
                     b.ToTable("Symbols", "Market");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.PortfolioPosition", b =>
+                {
+                    b.HasOne("EyesWise.Domain.Entities.Symbol", "Symbol")
+                        .WithMany()
+                        .HasForeignKey("SymbolId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EyesWise.Domain.Entities.Core.User", "User")
+                        .WithMany("Portfolio")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Symbol");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.UserWatchlist", b =>
+                {
+                    b.HasOne("EyesWise.Domain.Entities.Symbol", "Symbol")
+                        .WithMany()
+                        .HasForeignKey("SymbolId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EyesWise.Domain.Entities.Core.User", "User")
+                        .WithMany("Watchlists")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Symbol");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Fundamental.FinancialReport", b =>
+                {
+                    b.HasOne("EyesWise.Domain.Entities.Symbol", "Symbol")
+                        .WithMany()
+                        .HasForeignKey("SymbolId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Symbol");
+                });
+
+            modelBuilder.Entity("EyesWise.Domain.Entities.Core.User", b =>
+                {
+                    b.Navigation("Portfolio");
+
+                    b.Navigation("Watchlists");
                 });
 #pragma warning restore 612, 618
         }

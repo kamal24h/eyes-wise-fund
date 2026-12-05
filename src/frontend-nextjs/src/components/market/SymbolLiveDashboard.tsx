@@ -6,6 +6,8 @@ import { useMarketStore } from '@/store/useMarketStore';
 import { LiveCandlestickChart } from '@/components/charts/LiveCandlestickChart';
 import { OrderBookTable } from '@/components/market/OrderBookTable';
 import { CandleData, MarketTick, OrderBook, SymbolInfo } from '@/types/market';
+import { WatchlistButton } from '@/components/market/WatchlistButton';
+
 
 interface SymbolLiveDashboardProps {
   symbol: SymbolInfo;
@@ -26,7 +28,7 @@ export function SymbolLiveDashboard({
 
   // انتخابگر دقیق برای آپدیت هدر قیمت فقط با تغییر همین نماد
   const liveTick = useMarketStore((state) => state.ticks[symbol.isin]) ?? initialLive;
-
+  
   useEffect(() => {
     // 1. مقداردهی اولیه Zustand با داده‌های دریافت‌شده از SSR
     if (initialLive) {
@@ -62,6 +64,8 @@ export function SymbolLiveDashboard({
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-extrabold text-white">{symbol.ticker}</h1>
+            <WatchlistButton isin={symbol.isin} ticker={symbol.ticker} />
+
             <span className="rounded-md bg-slate-800 px-2.5 py-1 font-mono text-xs text-slate-300">
               {symbol.isin}
             </span>
