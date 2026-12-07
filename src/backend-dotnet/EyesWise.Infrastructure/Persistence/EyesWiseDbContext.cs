@@ -22,15 +22,18 @@ public class EyesWiseDbContext : DbContext
     {
         // جدول اطلاعات پایه در Schema: Market
         modelBuilder.Entity<Symbol>(entity =>
-        {
-            entity.ToTable("Symbols", schema: "Market");
-            entity.HasKey(x => x.Id);
-            entity.HasIndex(x => x.Isin).IsUnique();
-            entity.HasIndex(x => x.Ticker);
-            entity.Property(x => x.Isin).HasMaxLength(16).IsUnicode(false);
-            entity.Property(x => x.Ticker).HasMaxLength(50);
-            entity.Property(x => x.CompanyName).HasMaxLength(200);
-        });
+{
+    entity.ToTable("Symbols", schema: "Market");
+    entity.HasKey(x => x.Id);
+    entity.HasIndex(x => x.Isin).IsUnique();
+    entity.HasIndex(x => x.InsCode);
+
+    entity.Property(x => x.Isin).HasMaxLength(20).IsUnicode(false).IsRequired();
+    entity.Property(x => x.InsCode).HasMaxLength(32).IsUnicode(false);
+    entity.Property(x => x.Ticker).HasMaxLength(50).IsRequired();
+    entity.Property(x => x.CompanyName).HasMaxLength(200).IsRequired();
+    entity.Property(x => x.SectorName).HasMaxLength(150);
+});
 
         // جدول تاریخچه معاملات در Schema: History
         modelBuilder.Entity<DailyCandle>(entity =>
