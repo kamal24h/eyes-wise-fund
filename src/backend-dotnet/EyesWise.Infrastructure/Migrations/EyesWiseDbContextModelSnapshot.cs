@@ -258,22 +258,43 @@ namespace EyesWise.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<long>("BaseVolume")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("CompanyName")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<double?>("EstimatedEps")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("FreeFloatPercent")
+                        .HasColumnType("float");
+
+                    b.Property<string>("InsCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
                     b.Property<string>("Isin")
                         .IsRequired()
-                        .HasMaxLength(16)
+                        .HasMaxLength(20)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(16)");
+                        .HasColumnType("varchar(20)");
 
                     b.Property<int>("SectorId")
                         .HasColumnType("int");
+
+                    b.Property<string>("SectorName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<double?>("SectorPe")
+                        .HasColumnType("float");
 
                     b.Property<string>("Ticker")
                         .IsRequired()
@@ -283,15 +304,12 @@ namespace EyesWise.Infrastructure.Migrations
                     b.Property<long>("TotalShares")
                         .HasColumnType("bigint");
 
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("datetime2");
-
                     b.HasKey("Id");
+
+                    b.HasIndex("InsCode");
 
                     b.HasIndex("Isin")
                         .IsUnique();
-
-                    b.HasIndex("Ticker");
 
                     b.ToTable("Symbols", "Market");
                 });
