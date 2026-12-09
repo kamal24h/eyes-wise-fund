@@ -26,6 +26,22 @@ class CodalSyncService:
             cursor.execute("SELECT Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1")
             return [(row[0], row[1]) for row in cursor.fetchall()]
 
+    async def sync_all_active_symbols(self, limit: int | None = None):
+        with pyodbc.connect(self.sql_conn_str) as conn:
+            cursor = conn.cursor()
+            query = "SELECT Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id"
+            if limit:
+                query = f"SELECT TOP ({int(limit)}) Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id"
+            cursor.execute(query)
+            rows = cursor.fetchall()
+
+        for row in rows:
+            try:
+                await self.sync_symbol_reports(symbol_id=row.Id, ticker=row.Ticker)
+                await asyncio.sleep(1.5)  # رعایت Rate Limit سایت کدال
+            except Exception as e:
+                logger.warning(f"عدم موفقیت در دریافت گزارش کدال برای نماد {row.Ticker}: {e}")
+
     def _is_tracing_no_exists(self, tracing_no: str) -> bool:
         with pyodbc.connect(self.sql_conn_str) as conn:
             cursor = conn.cursor()
