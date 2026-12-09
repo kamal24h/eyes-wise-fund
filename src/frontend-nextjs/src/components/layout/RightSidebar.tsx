@@ -36,9 +36,9 @@ const MENU_ITEMS: MenuItem[] = [
   },
   {
     title: 'تحلیل تکنیکال',
-    href: '/symbols/IRO1FOLD0001', // لینک پیش‌فرض به صفحه نمودار زنده
+    href: '/technical',
     icon: <CandlestickChart className="h-5 w-5" />,
-  },
+  },  
   {
     title: 'تحلیل بنیادی',
     icon: <PieChart className="h-5 w-5" />,

@@ -12,9 +12,16 @@ export interface MarketTick {
 export interface SymbolInfo {
   id: number;
   isin: string;
+  insCode?: string | null;
   ticker: string;
   companyName: string;
   sectorId: number;
+  sectorName?: string | null;
+  totalShares: number;
+  baseVolume: number;
+  freeFloatPercent?: number | null;
+  estimatedEps?: number | null;
+  sectorPe?: number | null;
 }
 
 export interface CandleData {
