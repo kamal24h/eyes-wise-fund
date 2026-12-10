@@ -68,6 +68,9 @@ services:
       ASPNETCORE_URLS: "http://+:5000"
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=${DB_NAME};User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=true;"
       ConnectionStrings__Redis: "redis:6379,password=${REDIS_PASSWORD},abortConnect=false"
+      AdminSeed__Email: "${ADMIN_EMAIL}"
+      AdminSeed__Password: "${ADMIN_PASSWORD}"
+      Cors__AllowedOrigins: "${CORS_ALLOWED_ORIGINS}"
     ports:
       - "5000:5000"
     depends_on:

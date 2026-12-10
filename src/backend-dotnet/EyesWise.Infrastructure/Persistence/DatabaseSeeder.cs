@@ -1,8 +1,8 @@
 using EyesWise.Application.Interfaces;
 using EyesWise.Domain.Entities;
 using EyesWise.Domain.Entities.Core;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -20,12 +20,14 @@ public static class DatabaseSeeder
         {
             var context = services.GetRequiredService<EyesWiseDbContext>();
             var bulkRepo = services.GetRequiredService<ITickBulkRepository>();
+            var configuration = services.GetRequiredService<IConfiguration>();
 
-            // 1. اعمال خودکار Migrationهای در انتظار
+            // 1. اعمال خودکار Migrationهای در انتظار روی SQL Server
             if ((await context.Database.GetPendingMigrationsAsync()).Any())
             {
                 logger.LogInformation("در حال اعمال Migrationهای جدید روی SQL Server...");
                 await context.Database.MigrateAsync();
+                logger.LogInformation("Migrationهای دیتابیس با موفقیت اعمال شدند.");
             }
 
             // 2. تزریق نمادها و کندل‌های تاریخی (در صورت خالی بودن)
@@ -52,8 +54,8 @@ public static class DatabaseSeeder
                     initialSymbols.Count, candles.Count);
             }
 
-            // 3. تزریق کاربر ادمین و پرتفوی/دیده‌بان نمونه
-            await SeedAdminUserAsync(context, logger);
+            // 3. تزریق یا به‌روزرسانی کاربر ادمین و پرتفوی/دیده‌بان نمونه
+            await SeedAdminUserAsync(context, configuration, logger);
         }
         catch (Exception ex)
         {
@@ -62,27 +64,31 @@ public static class DatabaseSeeder
         }
     }
 
-    private static async Task SeedAdminUserAsync(EyesWiseDbContext context, ILogger logger)
+    private static async Task SeedAdminUserAsync(EyesWiseDbContext context, IConfiguration configuration, ILogger logger)
     {
-        const string adminEmail = "admin@eyeswisefund.ir";
+        var adminEmail = configuration["AdminSeed:Email"] ?? "admin@eyeswisefund.ir";
+        var adminPassword = configuration["AdminSeed:Password"] ?? "Admin@123456";
 
-        if (await context.Users.AnyAsync(u => u.Email == adminEmail))
+        var existingAdmin = await context.Users.FirstOrDefaultAsync(u => u.Email == adminEmail);
+        if (existingAdmin is not null)
         {
+            // به‌روزرسانی رمز عبور با BCrypt در صورت وجود قبلی کاربر ادمین
+            existingAdmin.PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword);
+            await context.SaveChangesAsync();
+            logger.LogInformation("رمز عبور حساب کاربری ادمین ({Email}) با BCrypt به‌روزرسانی شد.", adminEmail);
             return;
         }
 
         logger.LogInformation("در حال ایجاد حساب کاربری ادمین ({Email})...", adminEmail);
 
-        var passwordHasher = new PasswordHasher<User>();
         var adminUser = new User
         {
             FullName = "مدیر سیستم آیزوایزفاند",
             Email = adminEmail,
             Tier = SubscriptionTier.Institutional,
-            CreatedAtUtc = DateTime.UtcNow
+            CreatedAtUtc = DateTime.UtcNow,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword)
         };
-
-        adminUser.PasswordHash = passwordHasher.HashPassword(adminUser, "Admin@123456");
 
         context.Users.Add(adminUser);
         await context.SaveChangesAsync();
