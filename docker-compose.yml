@@ -1,59 +1,75 @@
-version: '3.9'
-
 services:
-  # 1. زیرساخت ذخیره‌سازی و حافظه (Infrastructure) پایگاه داده اصلی SQL Server 2022
-  # sqlserver:
-  #   image: mcr.microsoft.com/mssql/server:2022-latest
-  #   container_name: eyeswise-sqlserver
-  #   environment:
-  #     ACCEPT_EULA: "Y"
-  #     MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD}"
-  #     MSSQL_PID: "Developer"
-  #   ports:
-  #     - "1433:1433"
-  #   volumes:
-  #     - sqlserver_data:/var/opt/mssql
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"${MSSQL_SA_PASSWORD}\" -C -Q \"SELECT 1\" || exit 1"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 10
-  #   networks:
-  #     - eyeswise_net
-  #   restart: unless-stopped
-
-  # 2. هسته حافظه سریع Redis (Pub/Sub, Streams, Cache, SignalR Backplane)
-  redis:
-    image: redis:7.2
-    container_name: eyeswise-redis
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+  # 1. دیتابیس اصلی SQL Server 2022
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: eyeswise-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD}"
+      MSSQL_PID: "Developer" # یا Express در صورت نیاز تجاری رایگان
+      MSSQL_MEMORY_LIMIT_MB: "2560"
     ports:
-      - "6379:6379"
+      # در محیط پروداکشن بهتر است فقط روی 127.0.0.1 باز باشد تا از بیرون قابل دسترس نباشد
+      - "127.0.0.1:1433:1433"
     volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
+      - sqlserver_data:/var/opt/mssql
     networks:
       - eyeswise_net
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
 
-  # 3. هسته پردازش و بک‌اند ASP.NET Core (Modular Monolith)
+  # 2. کش و استریم لحظه‌ای Redis
+  redis:
+    image: redis:7.4-alpine
+    container_name: eyeswise-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - eyeswise_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 3. بک‌اند اصلی ASP.NET Core و SignalR Hub
   api:
     build:
-      context: ./src/backend-dotnet
+      context: ./src
       dockerfile: EyesWise.Api/Dockerfile
+    container_name: eyeswise-api
+    restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: "Production"
-      ASPNETCORE_URLS: "http://+:8080"
-      # ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=EyesWiseFundDb;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=True;"
-      ConnectionStrings__DefaultConnection: "Server=(localdb)\\MSSQLLocalDB;Database=EyesWiseDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;"
+      ASPNETCORE_URLS: "http://+:5000"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=${DB_NAME};User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=true;"
       ConnectionStrings__Redis: "redis:6379,password=${REDIS_PASSWORD},abortConnect=false"
-      Jwt__Key: "${JWT_SECRET_KEY}"
-      Jwt__Issuer: "EyesWiseFund.Api"
-      Jwt__Audience: "EyesWiseFund.Frontend"
+    ports:
+      - "5000:5000"
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -61,62 +77,69 @@ services:
         condition: service_healthy
     networks:
       - eyeswise_net
-    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
 
-  # 4. سرویس دریافت داده، شبیه‌ساز بازار و استخراج گزارشات کدال (Python)
+  # 4. موتور دریافت داده زنده TSETMC، کدال و تحلیل پایتون
   analytics:
     build:
       context: ./src/analytics-python
       dockerfile: Dockerfile
     container_name: eyeswise-analytics
+    restart: unless-stopped
     environment:
+      TZ: "Asia/Tehran"
+      SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=${DB_NAME};UID=sa;PWD=${MSSQL_SA_PASSWORD};TrustServerCertificate=yes;"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
-      #SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=EyesWiseFundDb;UID=sa;PWD=${MSSQL_SA_PASSWORD};TrustServerCertificate=yes;"
-      SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};Server=(localdb)\\MSSQLLocalDB;Database=EyesWiseDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;"
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
       sqlserver:
         condition: service_healthy
       redis:
         condition: service_healthy
+      api:
+        condition: service_started
     networks:
       - eyeswise_net
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
 
-  # 5. فرانت‌اند Next.js (SSR + SignalR Client)
+  # 5. فرانت‌اند Next.js
   frontend:
     build:
-      context: ./src/frontend-nextjs
+      context: ./src/frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: "${PUBLIC_DOMAIN}"
-        NEXT_PUBLIC_HUB_URL: "${PUBLIC_DOMAIN}/hubs/market"
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL}"
     container_name: eyeswise-frontend
+    restart: unless-stopped
     environment:
       NODE_ENV: "production"
-      # ارتباط مستقیم SSR با API از طریق شبکه داخلی داکر بدون عبور از اینترنت
-      INTERNAL_API_URL: "http://api:8080"
-      NEXT_PUBLIC_API_URL: "${PUBLIC_DOMAIN}"
-      NEXT_PUBLIC_HUB_URL: "${PUBLIC_DOMAIN}/hubs/market"
-    depends_on:
-      - api
-    networks:
-      - eyeswise_net
-    restart: unless-stopped
-
-  # 6. درگاه ورودی یکپارچه Nginx Reverse Proxy
-  nginx:
-    image: nginx:1.27-alpine
-    container_name: eyeswise-nginx
+      INTERNAL_API_URL: "http://api:5000"
+      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL}"
     ports:
-      - "80:80"
-    volumes:
-      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - "3000:3000"
     depends_on:
-      - frontend
       - api
     networks:
       - eyeswise_net
-    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
 
 volumes:
   sqlserver_data:
