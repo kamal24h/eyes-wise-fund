@@ -11,7 +11,7 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException
 
 from app.tsetmc.symbol_sync import TsetmcSymbolSynchronizer
 from app.tsetmc.live_market_poller import TsetmcLiveMarketPoller
-from app.codal.codal_sync import CodalSyncService
+from app.codal.sync_worker import CodalSyncService
 
 logging.basicConfig(
     level=logging.INFO,

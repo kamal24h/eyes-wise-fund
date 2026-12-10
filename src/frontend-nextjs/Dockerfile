@@ -18,8 +18,8 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
-# اجرای بیلد با مسیر مستقیم باینری next در node_modules
-RUN ./node_modules/.bin/next build
+# استفاده از فلگ --turbopack برای هماهنگی با @tailwindcss/turbopack در package.json
+RUN ./node_modules/.bin/next build --turbopack
 
 FROM node:22-alpine AS runner
 WORKDIR /app
