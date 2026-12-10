@@ -59,7 +59,7 @@ services:
   # 3. بک‌اند اصلی ASP.NET Core و SignalR Hub
   api:
     build:
-      context: ./src
+      context: ./src/backend-dotnet
       dockerfile: EyesWise.Api/Dockerfile
     container_name: eyeswise-api
     restart: unless-stopped
