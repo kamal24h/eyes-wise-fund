@@ -1,7 +1,9 @@
 # src/analytics-python/app/codal/pipeline.py
+import re
 import pyodbc
 from app.codal.client import CodalClient
 from app.codal.parser import CodalStatementParser
+
 
 class CodalIngestionPipeline:
     def __init__(self, sql_connection_string: str):
@@ -9,10 +11,14 @@ class CodalIngestionPipeline:
         self.client = CodalClient()
         self.parser = CodalStatementParser()
 
-    async def sync_symbol_reports(self, symbol_id: int, ticker: str):
+    async def sync_symbol_reports(self, symbol_id: int, ticker: str, limit: int = 5):
         letters = await self.client.search_financial_statements(ticker)
 
-        for letter in letters[:5]:  # بررسی 5 اطلاعیه اخیر
+        processed = 0
+        for letter in letters:
+            if processed >= limit:
+                break
+
             tracing_no = str(letter.get("TracingNo", ""))
             title = letter.get("Title", "")
             report_url = letter.get("Url", "")
@@ -36,15 +42,23 @@ class CodalIngestionPipeline:
                 tracing_no=tracing_no,
                 metrics=metrics,
             )
+            processed += 1
 
-    def _upsert_to_sql(self, symbol_id: int, fiscal_year: int, period_months: int,
-                       is_audited: bool, tracing_no: str, metrics: dict):
+    def _upsert_to_sql(
+        self,
+        symbol_id: int,
+        fiscal_year: int,
+        period_months: int,
+        is_audited: bool,
+        tracing_no: str,
+        metrics: dict,
+    ):
         sql = """
         MERGE INTO [Fundamental].[FinancialReports] AS Target
         USING (SELECT ? AS SymbolId, ? AS FiscalYear, ? AS PeriodMonths, ? AS IsAudited) AS Source
-        ON (Target.SymbolId = Source.SymbolId 
-            AND Target.FiscalYear = Source.FiscalYear 
-            AND Target.PeriodMonths = Source.PeriodMonths 
+        ON (Target.SymbolId = Source.SymbolId
+            AND Target.FiscalYear = Source.FiscalYear
+            AND Target.PeriodMonths = Source.PeriodMonths
             AND Target.IsAudited = Source.IsAudited)
         WHEN MATCHED THEN
             UPDATE SET
@@ -80,15 +94,19 @@ class CodalIngestionPipeline:
 
     @staticmethod
     def _detect_period_months(title: str) -> int | None:
-        if "دوره 3 ماهه" in title or "دوره ۳ ماهه" in title: return 3
-        if "دوره 6 ماهه" in title or "دوره ۶ ماهه" in title: return 6
-        if "دوره 9 ماهه" in title or "دوره ۹ ماهه" in title: return 9
-        if "سال مالی منتهی" in title or "12 ماهه" in title or "۱۲ ماهه" in title: return 12
+        normalized = title.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
+        if "دوره 3 ماهه" in normalized or "۳ ماهه" in title:
+            return 3
+        if "دوره 6 ماهه" in normalized or "۶ ماهه" in title:
+            return 6
+        if "دوره 9 ماهه" in normalized or "۹ ماهه" in title:
+            return 9
+        if "سال مالی منتهی" in normalized or "12 ماهه" in normalized or "۱۲ ماهه" in title:
+            return 12
         return None
 
     @staticmethod
     def _detect_fiscal_year(title: str) -> int | None:
-        import re
         normalized = title.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
         match = re.search(r"14\d{2}", normalized)
         return int(match.group(0)) if match else None

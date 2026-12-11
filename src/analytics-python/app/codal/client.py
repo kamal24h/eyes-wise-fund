@@ -1,29 +1,21 @@
 # src/analytics-python/app/codal/client.py
-import asyncio
-import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential
+from app.codal.http_client import SEARCH_BASE, WWW_BASE, CodalHttpClient
 
-CODAL_SEARCH_URL = "https://search.codal.ir/api/search/v2/q"
 
 class CodalClient:
-    def __init__(self):
-        self.headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept": "application/json, text/plain, */*",
-            "Origin": "https://codal.ir",
-            "Referer": "https://codal.ir/",
-        }
+    def __init__(self, http_client: CodalHttpClient | None = None):
+        self._owns_client = http_client is None
+        self.http = http_client or CodalHttpClient(min_interval=2.2)
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def search_financial_statements(
         self,
         symbol_ticker: str,
-        page_number: int = 1
+        page_number: int = 1,
     ) -> list[dict]:
-        """جستجوی اطلاعیه‌های صورت‌های مالی میان‌دوره‌ای و سالانه (LetterType=6)"""
+        """جستجوی اطلاعیه‌های صورت‌های مالی میان‌دوره‌ای و سالانه (LetterType=6)."""
         params = {
             "Symbol": symbol_ticker,
-            "LetterType": "6",      # کد اختصاصی صورت‌های مالی در کدال
+            "LetterType": "6",
             "Childs": "false",
             "Mains": "true",
             "PageNumber": str(page_number),
@@ -31,22 +23,19 @@ class CodalClient:
             "NotAudited": "true",
             "Consolidatable": "true",
             "NotConsolidatable": "true",
+            "search": "true",
         }
+        data = await self.http.get_json(f"{SEARCH_BASE}/v2/q", params=params)
+        if isinstance(data, dict):
+            letters = data.get("Letters")
+            return letters if isinstance(letters, list) else []
+        return []
 
-        async with httpx.AsyncClient(headers=self.headers, timeout=20.0) as client:
-            response = await client.get(CODAL_SEARCH_URL, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("Letters", [])
-
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def fetch_report_content(self, report_url: str) -> str:
-        """دریافت متن کامل گزارش مالی از لینک نسبی کدال"""
-        full_url = f"https://codal.ir{report_url}" if report_url.startswith("/") else report_url
+        """دریافت محتوای HTML گزارش مالی از لینک نسبی یا کامل کدال."""
+        full_url = f"{WWW_BASE}{report_url}" if report_url.startswith("/") else report_url
+        return await self.http.get_html(full_url)
 
-        async with httpx.AsyncClient(headers=self.headers, timeout=25.0) as client:
-            response = await client.get(full_url)
-            response.raise_for_status()
-            # رعایت فاصله زمانی برای جلوگیری از مسدود شدن IP
-            await asyncio.sleep(1.5)
-            return response.text
+    async def close(self):
+        if self._owns_client:
+            await self.http.close()

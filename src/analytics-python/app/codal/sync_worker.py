@@ -21,27 +21,19 @@ class CodalSyncService:
         self.sql_conn_str = sql_conn_str
         self.http = CodalHttpClient(min_interval=2.5)
 
-    def _get_active_symbols(self) -> list[tuple[int, str]]:
+    def _get_active_symbols(self, limit: int | None = None) -> list[tuple[int, str]]:
         with pyodbc.connect(self.sql_conn_str) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1")
-            return [(row[0], row[1]) for row in cursor.fetchall()]
-
-    async def sync_all_active_symbols(self, limit: int | None = None):
-        with pyodbc.connect(self.sql_conn_str) as conn:
-            cursor = conn.cursor()
-            query = "SELECT Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id"
             if limit:
-                query = f"SELECT TOP ({int(limit)}) Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id"
-            cursor.execute(query)
-            rows = cursor.fetchall()
-
-        for row in rows:
-            try:
-                await self.sync_symbol_reports(symbol_id=row.Id, ticker=row.Ticker)
-                await asyncio.sleep(1.5)  # رعایت Rate Limit سایت کدال
-            except Exception as e:
-                logger.warning(f"عدم موفقیت در دریافت گزارش کدال برای نماد {row.Ticker}: {e}")
+                cursor.execute(
+                    "SELECT TOP (?) Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id",
+                    (int(limit),),
+                )
+            else:
+                cursor.execute(
+                    "SELECT Id, Ticker FROM [Market].[Symbols] WHERE IsActive = 1 ORDER BY Id"
+                )
+            return [(int(row[0]), str(row[1])) for row in cursor.fetchall()]
 
     def _is_tracing_no_exists(self, tracing_no: str) -> bool:
         with pyodbc.connect(self.sql_conn_str) as conn:
@@ -52,8 +44,11 @@ class CodalSyncService:
             )
             return cursor.fetchone() is not None
 
-    async def sync_all_symbols(self, max_reports_per_symbol: int = 3):
-        symbols = self._get_active_symbols()
+    async def sync_all_active_symbols(self, limit: int | None = None, max_reports_per_symbol: int = 4):
+        await self.sync_all_symbols(max_reports_per_symbol=max_reports_per_symbol, limit_symbols=limit)
+
+    async def sync_all_symbols(self, max_reports_per_symbol: int = 4, limit_symbols: int | None = None):
+        symbols = self._get_active_symbols(limit=limit_symbols)
         logger.info(f"شروع همگام‌سازی گزارشات کدال برای {len(symbols)} نماد...")
 
         for symbol_id, ticker in symbols:
@@ -88,7 +83,7 @@ class CodalSyncService:
 
             tracing_no = str(letter.get("TracingNo") or "")
             url = letter.get("Url") or ""
-            if not tracing_no or not letter.get("HasHtml") or "Decision.aspx" not in url:
+            if not tracing_no or not url:
                 continue
 
             # اگر این گزارش قبلاً ذخیره شده، هیچ درخواست HTML به کدال نزن
@@ -120,6 +115,10 @@ class CodalSyncService:
                 "total_assets": Decimal("0"),
                 "total_liabilities": Decimal("0"),
                 "shareholders_equity": Decimal("0"),
+                "admin_selling_cost": Decimal("0"),
+                "financial_cost": Decimal("0"),
+                "tax": Decimal("0"),
+                "retained_earnings": Decimal("0"),
             }
 
             # پارس سود و زیان

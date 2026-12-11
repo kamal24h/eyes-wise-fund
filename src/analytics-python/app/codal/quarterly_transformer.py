@@ -36,10 +36,17 @@ def _season_label(fiscal_year: int, period_months: int) -> str:
     return f"{season} {yy}"
 
 
-def _diff_num(curr: float, prev: Optional[float]) -> float:
-    if prev is None:
+def _diff_field(curr: float, prev_row: Optional[RawReportRow], cur_months: int, attr_name: str) -> float:
+    """
+    تنها زمانی از گزارش قبلی کم می‌کند که گزارش قبلی در همان سال مالی و
+    دقیقاً دوره قبل (فاصله ۳ ماه) باشد؛ در غیر این صورت مقدار تجمعی را برمی‌گرداند.
+    """
+    if prev_row is None:
         return round(curr, 2)
-    return round(curr - prev, 2)
+    if cur_months - prev_row.period_months == 3:
+        prev_val = getattr(prev_row, attr_name, 0.0)
+        return round(curr - float(prev_val or 0.0), 2)
+    return round(curr, 2)
 
 
 def _growth_pct(current: float, previous: float) -> float:
@@ -72,16 +79,17 @@ def transform_rows_to_quarters(rows: list[RawReportRow]) -> list[dict[str, Any]]
         prev_row: Optional[RawReportRow] = None
 
         for cur in year_rows:
-            rev = _diff_num(cur.revenue, prev_row.revenue if prev_row else None)
-            gross = _diff_num(cur.gross_profit, prev_row.gross_profit if prev_row else None)
-            op = _diff_num(cur.operating_profit, prev_row.operating_profit if prev_row else None)
-            net = _diff_num(cur.net_profit, prev_row.net_profit if prev_row else None)
+            rev = _diff_field(cur.revenue, prev_row, cur.period_months, "revenue")
+            gross = _diff_field(cur.gross_profit, prev_row, cur.period_months, "gross_profit")
+            op = _diff_field(cur.operating_profit, prev_row, cur.period_months, "operating_profit")
+            net = _diff_field(cur.net_profit, prev_row, cur.period_months, "net_profit")
 
-            # اگر بهای تمام شده مستقیم استخراج نشده بود، از اختلاف درآمد و سود ناخالص تخمین زده می‌شود
-            cogs = round(gross - rev, 2)
-            admin_selling = _diff_num(cur.admin_selling_cost, prev_row.admin_selling_cost if prev_row else None)
-            fin_cost = _diff_num(cur.financial_cost, prev_row.financial_cost if prev_row else None)
-            tax = _diff_num(cur.tax, prev_row.tax if prev_row else None)
+            # رابطه صحیح: Gross Profit = Revenue - COGS  =>  COGS = Revenue - Gross Profit
+            cogs = round(rev - gross, 2)
+
+            admin_selling = _diff_field(cur.admin_selling_cost, prev_row, cur.period_months, "admin_selling_cost")
+            fin_cost = _diff_field(cur.financial_cost, prev_row, cur.period_months, "financial_cost")
+            tax = _diff_field(cur.tax, prev_row, cur.period_months, "tax")
 
             gross_margin = round((gross / rev) * 100.0, 1) if rev != 0 else 0.0
             op_margin = round((op / rev) * 100.0, 1) if rev != 0 else 0.0
@@ -121,7 +129,7 @@ def build_symbol_fundamental_response(
     ticker: str,
     company_name: str,
     quarters: list[dict[str, Any]],
-    latest_price: Optional[float] = None,
+    latest_price_rials: Optional[float] = None,
     total_shares: Optional[float] = None,
 ) -> dict[str, Any]:
     recent_5 = list(reversed(quarters[-5:])) if quarters else []
@@ -135,11 +143,14 @@ def build_symbol_fundamental_response(
         {"label": "بهای تمام شده (تخمینی/گزارشی)", "values": series_for("cogs")},
         {"label": "سود (زیان) ناخالص", "isHighlight": True, "values": series_for("grossProfit")},
         {"label": "حاشیه سود ناخالص", "isMargin": True, "values": series_for("grossMarginPct")},
+        {"label": "هزینه‌های فروش، اداری و عمومی", "values": series_for("adminSellingCost")},
         {"label": "سود (زیان) عملیاتی", "isHighlight": True, "values": series_for("operatingProfit")},
         {"label": "حاشیه سود عملیاتی", "isMargin": True, "values": series_for("opMarginPct")},
+        {"label": "هزینه‌های مالی", "values": series_for("financialCost")},
         {"label": "سود (زیان) خالص", "isHighlight": True, "values": series_for("netProfit")},
         {"label": "حاشیه سود خالص", "isMargin": True, "values": series_for("netMarginPct")},
         {"label": "جمع دارایی‌ها", "values": series_for("totalAssets")},
+        {"label": "جمع بدهی‌ها", "values": series_for("totalLiabilities")},
         {"label": "جمع حقوق مالکانه", "values": series_for("shareholdersEquity")},
         {"label": "سود (زیان) هر سهم (EPS)", "values": series_for("eps")},
     ]
@@ -153,14 +164,13 @@ def build_symbol_fundamental_response(
     margins_8q = [q.get("grossMarginPct", 0.0) for q in quarters[-8:]]
     avg_gross_margin = round(sum(margins_8q) / len(margins_8q), 1) if margins_8q else 0.0
 
-    # محاسبه ارزش بازار (همت) و P/E تقریبی در صورت وجود قیمت و تعداد سهام
     market_cap_label = "—"
     pe_ttm_label = "—"
     profit_to_market_pct = "—"
 
-    if latest_price and total_shares and total_shares > 0:
-        # اگر قیمت به ریال و میلیارد تومان محاسبه شود:
-        market_cap_billion = (latest_price * total_shares) / 1e10
+    # 1 میلیارد تومان = 10^10 ریال، 1 همت = 1000 میلیارد تومان = 10^13 ریال
+    if latest_price_rials and total_shares and total_shares > 0:
+        market_cap_billion = (latest_price_rials * total_shares) / 1e10
         market_cap_hemmat = market_cap_billion / 1000.0
         market_cap_label = f"{market_cap_hemmat:,.1f} همت"
 
@@ -171,7 +181,6 @@ def build_symbol_fundamental_response(
         if latest_net > 0 and market_cap_billion > 0:
             profit_to_market_pct = f"{((latest_net / market_cap_billion) * 100):.1f}٪"
 
-    # ترکیب محصولات بر اساس گزارش تفسیری/یادداشت کدال (در صورت نبود داده تفصیلی، ساختار آماده پر شدن برمی‌گردد)
     product_mix: list[dict[str, Any]] = []
 
     chart_series = [
@@ -185,8 +194,8 @@ def build_symbol_fundamental_response(
         for q in quarters[-8:]
     ]
 
-    latest_equity = latest_q.get("shareholdersEquity")
-    retained_label = f"{latest_equity:,.1f} م.ت (حقوق مالکانه)" if latest_equity else "—"
+    latest_retained = latest_q.get("retainedEarnings")
+    retained_label = f"{latest_retained:,.1f} م.ت" if latest_retained is not None else "—"
 
     return {
         "isin": isin,

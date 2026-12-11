@@ -63,7 +63,7 @@ def extract_datasource(html: str) -> dict[str, Any] | None:
 
 
 def parse_sheet_metrics(ds: dict[str, Any], target_metrics: dict[str, Decimal]) -> None:
-    """استخراج سطرهای جدول بر اساس rowSequence و columnSequence از شیء datasource"""
+    """استخراج سطرهای جدول بر اساس rowSequence و columnSequence از شیء datasource."""
     for sheet in ds.get("sheets") or []:
         for table in sheet.get("tables") or []:
             rows: dict[int, list[dict[str, Any]]] = {}
@@ -84,7 +84,7 @@ def parse_sheet_metrics(ds: dict[str, Any], target_metrics: dict[str, Decimal]) 
 
                 row_title = vals[0]
                 for db_field, aliases in ACCOUNT_MAP.items():
-                    if target_metrics[db_field] != Decimal("0"):
+                    if db_field not in target_metrics or target_metrics[db_field] != Decimal("0"):
                         continue
                     if any(alias in row_title for alias in aliases):
                         # اولین ستون عددی بعد از عنوان سرفصل مربوط به دوره جاری است
