@@ -66,6 +66,10 @@ class CodalHttpClient:
             trust_env=False,
         )
 
+    def is_blocked(self) -> tuple[bool, int]:
+        left = self._blocked_until - time.monotonic()
+        return (left > 0, math.ceil(left) if left > 0 else 0)
+
     async def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
         headers = {
             "Referer": f"{WWW_BASE}/",

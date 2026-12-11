@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+
 import httpx
 import msgpack
 import redis.asyncio as redis
@@ -21,20 +22,18 @@ HEADERS = {
 class TsetmcLiveMarketPoller:
     def __init__(self, redis_client: redis.Redis, active_ins_to_isin: dict[str, str]):
         self.redis = redis_client
-        # نگاشت InsCode -> Isin برای تطبیق با کلیدهای Redis و SignalR
         self.ins_to_isin = active_ins_to_isin
 
-    async def poll_once(self, client: httpx.AsyncClient):
-        mw_task = client.get(MARKET_WATCH_URL)
-        ct_task = client.get(CLIENT_TYPE_ALL_URL)
-        mw_resp, ct_resp = await asyncio.gather(mw_task, ct_task)
+    async def _fetch_buyer_powers(self, client: httpx.AsyncClient) -> dict[str, float]:
+        try:
+            resp = await client.get(CLIENT_TYPE_ALL_URL)
+            resp.raise_for_status()
+        except Exception as e:
+            logger.warning(f"دریافت ClientTypeAll ناموفق بود: {e}")
+            return {}
 
-        mw_resp.raise_for_status()
-        ct_resp.raise_for_status()
-
-        # 1. ساخت دیکشنری قدرت خریدار حقیقی بر اساس insCode
         buyer_powers: dict[str, float] = {}
-        for row in ct_resp.json().get("clientTypeAllDto") or []:
+        for row in resp.json().get("clientTypeAllDto") or []:
             ins_code = str(row.get("insCode") or "")
             b_vol, b_cnt = int(row.get("buy_I_Volume") or 0), int(row.get("buy_CountI") or 0)
             s_vol, s_cnt = int(row.get("sell_I_Volume") or 0), int(row.get("sell_CountI") or 0)
@@ -45,13 +44,31 @@ class TsetmcLiveMarketPoller:
                 buyer_powers[ins_code] = round(avg_buy / avg_sell, 2)
             else:
                 buyer_powers[ins_code] = 1.0
+        return buyer_powers
 
-        # 2. استخراج قیمت‌ها و 5 مظنه خرید/فروش و ارسال باینری به Redis
+    async def _fetch_marketwatch(self, client: httpx.AsyncClient) -> list[dict]:
+        try:
+            resp = await client.get(MARKET_WATCH_URL)
+            resp.raise_for_status()
+            return resp.json().get("marketwatch") or []
+        except Exception as e:
+            logger.warning(f"دریافت MarketWatch ناموفق بود: {e}")
+            return []
+
+    async def poll_once(self, client: httpx.AsyncClient):
+        # دو درخواست موازی، ولی مستقل: خطای یکی کل poll را از بین نمی‌برد
+        buyer_powers, mw_rows = await asyncio.gather(
+            self._fetch_buyer_powers(client),
+            self._fetch_marketwatch(client),
+        )
+        if not mw_rows:
+            return
+
         now_ms = int(time.time() * 1000)
         pipe = self.redis.pipeline()
         updated_count = 0
 
-        for row in mw_resp.json().get("marketwatch") or []:
+        for row in mw_rows:
             ins_code = str(row.get("insCode") or "")
             isin = self.ins_to_isin.get(ins_code)
             if not isin:
@@ -61,13 +78,25 @@ class TsetmcLiveMarketPoller:
             volume = int(row.get("qtj") or row.get("qTotTran5J") or 0)
             b_power = buyer_powers.get(ins_code, 1.0)
 
-            # الف) بسته‌بندی MarketTickDto: [Isin, LastPrice, Volume, BuyerPower, Timestamp]
+            # الف) بسته‌بندی MarketTickDto برای pub/sub و استریم
             tick_bytes = msgpack.packb([isin, last_price, volume, b_power, now_ms], use_bin_type=True)
-            pipe.hset(f"symbol:live:{isin}", "data", tick_bytes)
             pipe.publish("market:updates", tick_bytes)
             pipe.xadd("stream:market:ticks", {"payload": tick_bytes}, maxlen=100_000, approximate=True)
 
-            # ب) بسته‌بندی OrderBookDto (5 مظنه خرید و فروش)
+            # ب) هش live با هر دو فرمت: فیلدهای تخت (برای REST API) + data (برای مصرف‌کننده باینری)
+            pipe.hset(
+                f"symbol:live:{isin}",
+                mapping={
+                    "data": tick_bytes,
+                    "lastPrice": str(last_price),
+                    "price": str(last_price),
+                    "volume": str(volume),
+                    "buyerPower": str(b_power),
+                    "ts": str(now_ms),
+                },
+            )
+
+            # ج) OrderBookDto
             limits = sorted(row.get("bl") or [], key=lambda x: int(x.get("number") or 0))
             bids = [
                 [int(l.get("zOrdMeDem") or 0), int(l.get("qTitMeDem") or 0), float(l.get("pMeDem") or 0)]

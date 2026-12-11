@@ -3,6 +3,8 @@ from app.codal.http_client import SEARCH_BASE, WWW_BASE, CodalHttpClient
 
 
 class CodalClient:
+    """Facade ساده برای جستجو و دریافت HTML کدال. در صورت نبود http_client، خودش مالک می‌شود."""
+
     def __init__(self, http_client: CodalHttpClient | None = None):
         self._owns_client = http_client is None
         self.http = http_client or CodalHttpClient(min_interval=2.2)
@@ -12,7 +14,6 @@ class CodalClient:
         symbol_ticker: str,
         page_number: int = 1,
     ) -> list[dict]:
-        """جستجوی اطلاعیه‌های صورت‌های مالی میان‌دوره‌ای و سالانه (LetterType=6)."""
         params = {
             "Symbol": symbol_ticker,
             "LetterType": "6",
@@ -32,7 +33,6 @@ class CodalClient:
         return []
 
     async def fetch_report_content(self, report_url: str) -> str:
-        """دریافت محتوای HTML گزارش مالی از لینک نسبی یا کامل کدال."""
         full_url = f"{WWW_BASE}{report_url}" if report_url.startswith("/") else report_url
         return await self.http.get_html(full_url)
 

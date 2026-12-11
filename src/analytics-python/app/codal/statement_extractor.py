@@ -6,24 +6,15 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from app.codal.http_client import WWW_BASE
+from app.codal.normalizer import ACCOUNT_ALIASES
 
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
 _LETTERS = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "\u200c": " ", "\u200f": None, "\u200e": None})
 
-ACCOUNT_MAP: dict[str, list[str]] = {
-    "revenue": ["درآمدهای عملیاتی", "فروش خالص", "درآمد حاصل از ارائه خدمات", "جمع درآمدهای عملیاتی"],
-    "gross_profit": ["سود (زیان) ناخالص", "سود ناخالص"],
-    "operating_profit": ["سود (زیان) عملیاتی", "سود عملیاتی"],
-    "net_profit": ["سود (زیان) خالص", "سود خالص"],
-    "eps": ["سود (زیان) پایه هر سهم", "سود پایه هر سهم"],
-    "total_assets": ["جمع دارایی ها", "جمع دارایی‌ها"],
-    "total_liabilities": ["جمع بدهی ها", "جمع بدهی‌ها"],
-    "shareholders_equity": ["جمع حقوق مالکانه", "جمع حقوق صاحبان سهام"],
-    "admin_selling_cost": ["هزینه‌های فروش، اداری و عمومی", "هزینه های فروش، اداری و عمومی"],
-    "financial_cost": ["هزینه‌های مالی", "هزینه های مالی"],
-    "tax": ["هزینه مالیات بر درآمد", "مالیات بر درآمد"],
-    "retained_earnings": ["سود (زیان) انباشته", "سود انباشته"],
-}
+# از normalizer استفاده می‌کنیم تا تک‌منبع حقیقت باشد
+ACCOUNT_MAP: dict[str, list[str]] = dict(ACCOUNT_ALIASES)
+
+_DATASOURCE_RE = re.compile(r"var\s+datasource\s*=\s*", re.IGNORECASE)
 
 
 def normalize_text(text: Any) -> str:
@@ -52,11 +43,11 @@ def split_codal_url(relative_url: str) -> tuple[str, dict[str, str]]:
 
 
 def extract_datasource(html: str) -> dict[str, Any] | None:
-    idx = html.find("var datasource = ")
-    if idx < 0:
+    m = _DATASOURCE_RE.search(html)
+    if not m:
         return None
     try:
-        ds, _ = json.JSONDecoder().raw_decode(html, idx + len("var datasource = "))
+        ds, _ = json.JSONDecoder().raw_decode(html, m.end())
         return ds if isinstance(ds, dict) else None
     except ValueError:
         return None
@@ -73,7 +64,6 @@ def parse_sheet_metrics(ds: dict[str, Any], target_metrics: dict[str, Decimal]) 
 
             for row_idx in sorted(rows):
                 row_cells = rows[row_idx]
-                # نادیده گرفتن ردیف‌های مخفی کمکی
                 if not any(c.get("isVisible", True) for c in row_cells):
                     continue
 
@@ -87,7 +77,6 @@ def parse_sheet_metrics(ds: dict[str, Any], target_metrics: dict[str, Decimal]) 
                     if db_field not in target_metrics or target_metrics[db_field] != Decimal("0"):
                         continue
                     if any(alias in row_title for alias in aliases):
-                        # اولین ستون عددی بعد از عنوان سرفصل مربوط به دوره جاری است
                         for col_val in vals[1:]:
                             num = parse_amount(col_val)
                             if num != Decimal("0"):

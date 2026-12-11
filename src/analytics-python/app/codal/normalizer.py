@@ -29,7 +29,6 @@ def parse_codal_number(raw_text: str) -> Decimal:
     cleaned = raw_text.translate(PERSIAN_DIGITS).strip()
     is_negative = "(" in cleaned and ")" in cleaned
 
-    # حذف پرانتز، کاما و کاراکترهای غیرعددی
     cleaned = re.sub(r"[^\d.-]", "", cleaned)
     if not cleaned or cleaned in ("-", "."):
         return Decimal("0")

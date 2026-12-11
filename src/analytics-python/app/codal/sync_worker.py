@@ -3,6 +3,8 @@ import asyncio
 import logging
 import re
 from decimal import Decimal
+from typing import Optional
+
 import pyodbc
 
 from app.codal.http_client import SEARCH_BASE, CodalHttpClient, CodalRateLimitError
@@ -15,12 +17,16 @@ from app.codal.statement_extractor import (
 
 logger = logging.getLogger("CodalSyncWorker")
 
+ALLOWED_PERIODS = (3, 6, 9, 12)
+
 
 class CodalSyncService:
-    def __init__(self, sql_conn_str: str):
+    def __init__(self, sql_conn_str: str, http_client: Optional[CodalHttpClient] = None):
         self.sql_conn_str = sql_conn_str
-        self.http = CodalHttpClient(min_interval=2.5)
+        self._owns_http = http_client is None
+        self.http = http_client or CodalHttpClient(min_interval=2.5)
 
+    # ---------- DB helpers ----------
     def _get_active_symbols(self, limit: int | None = None) -> list[tuple[int, str]]:
         with pyodbc.connect(self.sql_conn_str) as conn:
             cursor = conn.cursor()
@@ -44,26 +50,47 @@ class CodalSyncService:
             )
             return cursor.fetchone() is not None
 
-    async def sync_all_active_symbols(self, limit: int | None = None, max_reports_per_symbol: int = 4):
-        await self.sync_all_symbols(max_reports_per_symbol=max_reports_per_symbol, limit_symbols=limit)
+    # ---------- Public API ----------
+    async def sync_all_active_symbols(
+        self,
+        limit: int | None = None,
+        max_reports_per_symbol: int = 4,
+    ):
+        await self.sync_all_symbols(
+            max_reports_per_symbol=max_reports_per_symbol,
+            limit_symbols=limit,
+        )
 
-    async def sync_all_symbols(self, max_reports_per_symbol: int = 4, limit_symbols: int | None = None):
+    async def sync_all_symbols(
+        self,
+        max_reports_per_symbol: int = 4,
+        limit_symbols: int | None = None,
+    ):
         symbols = self._get_active_symbols(limit=limit_symbols)
         logger.info(f"شروع همگام‌سازی گزارشات کدال برای {len(symbols)} نماد...")
 
         for symbol_id, ticker in symbols:
             try:
-                await self._sync_single_symbol(symbol_id, ticker, max_reports_per_symbol)
+                await self.sync_single_symbol(symbol_id, ticker, max_reports_per_symbol)
             except CodalRateLimitError as e:
                 logger.warning(f"محدودیت نرخ کدال فعال شد. توقف به مدت {e.wait_seconds} ثانیه...")
                 await asyncio.sleep(e.wait_seconds + 2)
             except Exception as e:
                 logger.error(f"خطا در پردازش نماد {ticker}: {e}")
 
+    async def sync_single_symbol(self, symbol_id: int, ticker: str, limit: int = 4):
+        """متد عمومی همگام‌سازی یک نماد — قابل استفاده از API on-demand."""
+        await self._sync_single_symbol(symbol_id, ticker, limit)
+
+    async def close(self):
+        if self._owns_http:
+            await self.http.close()
+
+    # ---------- Internal ----------
     async def _sync_single_symbol(self, symbol_id: int, ticker: str, limit: int):
         query = {
             "Symbol": normalize_text(ticker),
-            "LetterType": 6,  # کد اختصاصی صورت‌های مالی
+            "LetterType": 6,
             "Childs": "false",
             "Mains": "true",
             "Audited": "true",
@@ -74,6 +101,8 @@ class CodalSyncService:
             "search": "true",
         }
         res = await self.http.get_json(f"{SEARCH_BASE}/v2/q", query)
+        if not isinstance(res, dict):
+            return
         letters = res.get("Letters") or []
 
         processed = 0
@@ -83,27 +112,34 @@ class CodalSyncService:
 
             tracing_no = str(letter.get("TracingNo") or "")
             url = letter.get("Url") or ""
+            has_html = bool(letter.get("HasHtml"))
             if not tracing_no or not url:
                 continue
+            # اگر کدال صریحاً HasHtml=false داده و لینک هم Decision.aspx نیست، رد کن
+            if not has_html and "Decision.aspx" not in url:
+                continue
 
-            # اگر این گزارش قبلاً ذخیره شده، هیچ درخواست HTML به کدال نزن
             if self._is_tracing_no_exists(tracing_no):
                 continue
 
             page_url, base_params = split_codal_url(url)
 
-            # 1. دریافت برگه اول (صورت سود و زیان - پیش‌فرض)
+            # 1. دریافت برگه اول (صورت سود و زیان)
             html_income = await self.http.get_html(page_url, base_params)
             ds_income = extract_datasource(html_income)
             if not ds_income:
                 continue
 
-            period_months = ds_income.get("period")
+            period_months_raw = ds_income.get("period")
             year_end = normalize_text(ds_income.get("yearEndToDate"))
             fiscal_year = self._extract_fiscal_year(year_end)
             is_audited = bool(ds_income.get("isAudited"))
 
-            if not period_months or not fiscal_year:
+            period_months = self._coerce_period_months(period_months_raw)
+            if period_months is None or not fiscal_year:
+                logger.debug(
+                    f"پرش از گزارش {tracing_no} نماد {ticker}: period={period_months_raw!r}, year={year_end!r}"
+                )
                 continue
 
             metrics: dict[str, Decimal] = {
@@ -121,7 +157,6 @@ class CodalSyncService:
                 "retained_earnings": Decimal("0"),
             }
 
-            # پارس سود و زیان
             parse_sheet_metrics(ds_income, metrics)
 
             # 2. دریافت برگه ترازنامه (sheetId=0)
@@ -134,7 +169,7 @@ class CodalSyncService:
             self._save_report(
                 symbol_id=symbol_id,
                 fiscal_year=fiscal_year,
-                period_months=int(period_months),
+                period_months=period_months,
                 is_audited=is_audited,
                 tracing_no=tracing_no,
                 metrics=metrics,
@@ -143,6 +178,16 @@ class CodalSyncService:
             logger.info(
                 f"✅ گزارش کدال نماد {ticker} (سال {fiscal_year} - {period_months} ماهه | پیگیری: {tracing_no}) ذخیره شد."
             )
+
+    @staticmethod
+    def _coerce_period_months(raw) -> int | None:
+        if raw is None:
+            return None
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return val if val in ALLOWED_PERIODS else None
 
     def _save_report(
         self,
@@ -170,24 +215,36 @@ class CodalSyncService:
                 Eps = ?,
                 TotalAssets = ?,
                 TotalLiabilities = ?,
-                ShareholdersEquity = ?
+                ShareholdersEquity = ?,
+                AdminSellingCost = ?,
+                FinancialCost = ?,
+                Tax = ?,
+                RetainedEarnings = ?
         WHEN NOT MATCHED THEN
             INSERT (SymbolId, FiscalYear, PeriodMonths, IsAudited, PublishDate, CodalTracingNo,
                     Revenue, GrossProfit, OperatingProfit, NetProfit, Eps,
-                    TotalAssets, TotalLiabilities, ShareholdersEquity)
-            VALUES (?, ?, ?, ?, CAST(GETUTCDATE() AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    TotalAssets, TotalLiabilities, ShareholdersEquity,
+                    AdminSellingCost, FinancialCost, Tax, RetainedEarnings)
+            VALUES (?, ?, ?, ?, CAST(GETUTCDATE() AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
         with pyodbc.connect(self.sql_conn_str) as conn:
             cursor = conn.cursor()
             params = (
                 symbol_id, fiscal_year, period_months, is_audited,
-                tracing_no, metrics["revenue"], metrics["gross_profit"], metrics["operating_profit"],
+                # matched update
+                tracing_no,
+                metrics["revenue"], metrics["gross_profit"], metrics["operating_profit"],
                 metrics["net_profit"], metrics["eps"], metrics["total_assets"],
                 metrics["total_liabilities"], metrics["shareholders_equity"],
+                metrics["admin_selling_cost"], metrics["financial_cost"],
+                metrics["tax"], metrics["retained_earnings"],
+                # not matched insert
                 symbol_id, fiscal_year, period_months, is_audited, tracing_no,
                 metrics["revenue"], metrics["gross_profit"], metrics["operating_profit"],
                 metrics["net_profit"], metrics["eps"], metrics["total_assets"],
                 metrics["total_liabilities"], metrics["shareholders_equity"],
+                metrics["admin_selling_cost"], metrics["financial_cost"],
+                metrics["tax"], metrics["retained_earnings"],
             )
             cursor.execute(sql, params)
             conn.commit()

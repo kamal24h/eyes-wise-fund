@@ -14,14 +14,13 @@ from app.tsetmc.symbol_sync import TsetmcSymbolSynchronizer
 from app.tsetmc.live_market_poller import TsetmcLiveMarketPoller
 from app.codal.sync_worker import CodalSyncService
 from app.api.fundamentals import router as fundamentals_router
- 
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("AnalyticsOrchestrator")
 
-# تنظیمات اتصال از متغیرهای محیطی Docker
 SQL_CONN_STR = os.getenv(
     "SQL_CONNECTION_STRING",
     "DRIVER={ODBC Driver 18 for SQL Server};Server=(localdb)\\MSSQLLocalDB;Database=EyesWiseDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;",
@@ -31,30 +30,33 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 # منطقه زمانی رسمی تهران (UTC+3:30)
 TEHRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 
-# وضعیت سراسری سرویس برای مانیتورینگ
 service_state = {
     "last_symbol_sync": None,
     "last_codal_sync": None,
     "active_symbols_count": 0,
     "is_market_open": False,
-    "sync_in_progress": False,
+    "symbol_sync_in_progress": False,
+    "codal_sync_in_progress": False,
 }
 
 
 def is_tehran_market_hours() -> bool:
-    """بررسی باز بودن بازار بورس تهران (شنبه=5 تا چهارشنبه=2 در تقویم پایتون، ساعت 08:45 تا 12:40)"""
+    """
+    بازار بورس تهران: شنبه تا چهارشنبه (پایتون: 5, 6, 0, 1, 2) ساعت 08:45 تا 12:40.
+    پنجشنبه (3) بازار باز است تا 12:30 اما چون بازه‌ی اصلی معاملات در همان 8:45-12:30 است،
+    برای هماهنگی بیشتر با ساعات رسمی، 8:45-12:30 در نظر گرفته می‌شود.
+    جمعه (4) تعطیل است.
+    """
     now = datetime.now(TEHRAN_TZ)
-    # در پایتون: دوشنبه=0 ... جمعه=4، شنبه=5، یکشنبه=6
-    # روزهای کاری بورس ایران: شنبه (5)، یکشنبه (6)، دوشنبه (0)، سه‌شنبه (1)، چهارشنبه (2)
-    if now.weekday() in (3, 4):  # پنج‌شنبه و جمعه
+    if now.weekday() == 4:  # جمعه
         return False
 
     current_time = now.time()
-    return time(8, 45) <= current_time <= time(12, 40)
+    end = time(12, 30) if now.weekday() == 3 else time(12, 40)  # پنجشنبه کمی زودتر
+    return time(8, 45) <= current_time <= end
 
 
 def load_active_ins_to_isin_map() -> dict[str, str]:
-    """خواندن نگاشت InsCode -> Isin از SQL Server برای تطبیق سریع در استریم زنده"""
     mapping: dict[str, str] = {}
     try:
         with pyodbc.connect(SQL_CONN_STR) as conn:
@@ -74,23 +76,24 @@ class AnalyticsOrchestrator:
     def __init__(self, redis_client: redis.Redis):
         self.redis = redis_client
         self.symbol_syncer = TsetmcSymbolSynchronizer(SQL_CONN_STR)
+        # یک نمونه singleton از سرویس کدال؛ در lifespan بسته می‌شود
         self.codal_syncer = CodalSyncService(SQL_CONN_STR)
         self.ins_to_isin: dict[str, str] = {}
         self.live_poller = TsetmcLiveMarketPoller(self.redis, self.ins_to_isin)
-        self._db_lock = asyncio.Lock()
+        self._symbol_lock = asyncio.Lock()
+        self._codal_lock = asyncio.Lock()
 
     async def run_symbol_sync(self, fetch_details: bool = True):
-        """همگام‌سازی لیست نمادها با TSETMC و به‌روزرسانی حافظه Poller"""
-        async with self._db_lock:
-            service_state["sync_in_progress"] = True
+        async with self._symbol_lock:
+            service_state["symbol_sync_in_progress"] = True
             try:
                 logger.info("شروع همگام‌سازی نمادها از TSETMC...")
                 await self.symbol_syncer.sync_all_symbols(fetch_details=fetch_details)
 
-                # به‌روزرسانی دیکشنری زنده در حافظه بدون نیاز به ری‌استارت Poller
                 updated_map = await asyncio.to_thread(load_active_ins_to_isin_map)
-                self.ins_to_isin.clear()
-                self.ins_to_isin.update(updated_map)
+                # reassign به‌جای clear/update برای جلوگیری از خواندن نیمه‌کاره
+                self.ins_to_isin = updated_map
+                self.live_poller.ins_to_isin = updated_map
 
                 service_state["active_symbols_count"] = len(self.ins_to_isin)
                 service_state["last_symbol_sync"] = datetime.now(TEHRAN_TZ).isoformat()
@@ -98,12 +101,11 @@ class AnalyticsOrchestrator:
             except Exception as e:
                 logger.error(f"خطا در فرآیند همگام‌سازی نمادها: {e}")
             finally:
-                service_state["sync_in_progress"] = False
+                service_state["symbol_sync_in_progress"] = False
 
     async def run_codal_sync(self, limit_symbols: Optional[int] = None):
-        """دریافت گزارشات مالی از کدال برای نمادهای فعال"""
-        async with self._db_lock:
-            service_state["sync_in_progress"] = True
+        async with self._codal_lock:
+            service_state["codal_sync_in_progress"] = True
             try:
                 logger.info("شروع همگام‌سازی صورت‌های مالی از کدال...")
                 await self.codal_syncer.sync_all_active_symbols(limit=limit_symbols)
@@ -112,13 +114,12 @@ class AnalyticsOrchestrator:
             except Exception as e:
                 logger.error(f"خطا در همگام‌سازی گزارشات کدال: {e}")
             finally:
-                service_state["sync_in_progress"] = False
+                service_state["codal_sync_in_progress"] = False
 
     async def symbol_scheduler_loop(self):
-        """اجرای اولیه هنگام بالا آمدن سرویس و تکرار هر ۲۴ ساعت"""
-        # بارگذاری سریع از دیتابیس قبل از شروع درخواست‌های شبکه
         initial_map = await asyncio.to_thread(load_active_ins_to_isin_map)
-        self.ins_to_isin.update(initial_map)
+        self.ins_to_isin = initial_map
+        self.live_poller.ins_to_isin = initial_map
         service_state["active_symbols_count"] = len(self.ins_to_isin)
 
         while True:
@@ -126,13 +127,10 @@ class AnalyticsOrchestrator:
             await asyncio.sleep(24 * 3600)
 
     async def live_market_loop(self):
-        """حلقه دریافت زنده معاملات و صف‌ها با نرخ تطبیقی بر اساس ساعت بازار"""
         import httpx
         from app.tsetmc.live_market_poller import HEADERS
 
-        # چند ثانیه صبر برای بارگذاری اولیه نگاشت نمادها
         await asyncio.sleep(3)
-
         async with httpx.AsyncClient(headers=HEADERS, timeout=15.0) as client:
             while True:
                 market_open = is_tehran_market_hours()
@@ -144,19 +142,22 @@ class AnalyticsOrchestrator:
                     except Exception as e:
                         logger.error(f"خطا در دریافت اطلاعات زنده TSETMC: {e}")
 
-                # در ساعات بازار هر 4 ثانیه، در غیر ساعات بازار هر 60 ثانیه یک‌بار (برای دریافت تعدیل‌های پس از بازار)
                 await asyncio.sleep(4.0 if market_open else 60.0)
 
     async def codal_scheduler_loop(self):
-        """اجرای همگام‌سازی کدال با تاخیر اولیه (جهت تکمیل لیست نمادها) و تکرار هر ۶ ساعت"""
         await asyncio.sleep(45)
         while True:
-            # برای جلوگیری از فشار هم‌زمان، در اوج معاملات اجرا نشود
             if not is_tehran_market_hours():
                 await self.run_codal_sync()
             else:
                 logger.info("بازار باز است؛ همگام‌سازی سنگین کدال به پس از پایان معاملات موکول شد.")
             await asyncio.sleep(6 * 3600)
+
+    async def close(self):
+        try:
+            await self.codal_syncer.close()
+        except Exception as e:
+            logger.warning(f"خطا در بستن CodalSyncService: {e}")
 
 
 orchestrator: Optional[AnalyticsOrchestrator] = None
@@ -168,7 +169,10 @@ async def lifespan(app: FastAPI):
     redis_client = redis.from_url(REDIS_URL, decode_responses=False)
     orchestrator = AnalyticsOrchestrator(redis_client)
 
-    # راه‌اندازی هم‌زمان هر سه حلقه پس‌زمینه
+    # در دسترس قرار دادن سرویس‌های singleton در app.state برای DI در routerها
+    app.state.redis = redis_client
+    app.state.codal_service = orchestrator.codal_syncer
+
     tasks = [
         asyncio.create_task(orchestrator.symbol_scheduler_loop(), name="symbol-sync-loop"),
         asyncio.create_task(orchestrator.live_market_loop(), name="tsetmc-live-loop"),
@@ -182,17 +186,20 @@ async def lifespan(app: FastAPI):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if orchestrator is not None:
+            await orchestrator.close()
         await redis_client.aclose()
         logger.info("تمامی تسک‌های پس‌زمینه و اتصالات Redis با ایمنی بسته شدند.")
 
 
 app = FastAPI(
     title="EyesWiseFund Analytics & Data Ingestion Engine",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
 app.include_router(fundamentals_router)
+
 
 @app.get("/health")
 async def health_check():
@@ -207,8 +214,8 @@ async def health_check():
 async def trigger_symbol_sync(background_tasks: BackgroundTasks, fetch_details: bool = True):
     if not orchestrator:
         raise HTTPException(status_code=503, detail="Orchestrator not initialized")
-    if service_state["sync_in_progress"]:
-        raise HTTPException(status_code=409, detail="یک عملیات همگام‌سازی در حال اجرا است.")
+    if service_state["symbol_sync_in_progress"]:
+        raise HTTPException(status_code=409, detail="یک عملیات همگام‌سازی نمادها در حال اجرا است.")
 
     background_tasks.add_task(orchestrator.run_symbol_sync, fetch_details)
     return {"message": "همگام‌سازی نمادها از TSETMC در پس‌زمینه آغاز شد."}
@@ -218,8 +225,8 @@ async def trigger_symbol_sync(background_tasks: BackgroundTasks, fetch_details: 
 async def trigger_codal_sync(background_tasks: BackgroundTasks, limit: Optional[int] = None):
     if not orchestrator:
         raise HTTPException(status_code=503, detail="Orchestrator not initialized")
-    if service_state["sync_in_progress"]:
-        raise HTTPException(status_code=409, detail="یک عملیات همگام‌سازی در حال اجرا است.")
+    if service_state["codal_sync_in_progress"]:
+        raise HTTPException(status_code=409, detail="یک عملیات همگام‌سازی کدال در حال اجرا است.")
 
     background_tasks.add_task(orchestrator.run_codal_sync, limit)
     return {"message": "دریافت گزارشات مالی از کدال در پس‌زمینه آغاز شد."}
