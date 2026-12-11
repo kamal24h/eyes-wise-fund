@@ -72,4 +72,31 @@ public class FundamentalController : ControllerBase
 
         return Ok(reports);
     }
+
+    [HttpGet("{isin}")]
+    public async Task<IActionResult> GetSymbolFundamental(
+        string isin,
+        [FromQuery] bool refresh,
+        [FromServices] IHttpClientFactory httpClientFactory,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(isin))
+            return BadRequest("ISIN is required.");
+
+        var client = httpClientFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(30);
+
+        var analyticsBaseUrl = Environment.GetEnvironmentVariable("ANALYTICS_SERVICE_URL")
+                            ?? "http://analytics:8000";
+
+        var url = $"{analyticsBaseUrl.TrimEnd('/')}/api/fundamentals/{Uri.EscapeDataString(isin)}?refresh={refresh.ToString().ToLowerInvariant()}";
+        var response = await client.GetAsync(url, ct);
+
+        if (!response.IsSuccessStatusCode)
+            return StatusCode((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+
+        var json = await response.Content.ReadAsStringAsync(ct);
+        return Content(json, "application/json");
+    }
+
 }
