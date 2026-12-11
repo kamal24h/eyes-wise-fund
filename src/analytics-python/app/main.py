@@ -12,7 +12,8 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException
 from app.tsetmc.symbol_sync import TsetmcSymbolSynchronizer
 from app.tsetmc.live_market_poller import TsetmcLiveMarketPoller
 from app.codal.sync_worker import CodalSyncService
-
+from app.api.fundamentals import router as fundamentals_router
+ 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -190,6 +191,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(fundamentals_router)
 
 @app.get("/health")
 async def health_check():
