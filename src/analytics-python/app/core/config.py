@@ -1,3 +1,4 @@
+# src/analytics-python/app/core/config.py
 import os
 from dataclasses import dataclass
 

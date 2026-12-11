@@ -1,3 +1,4 @@
+# src/analytics-python/app/codal/parser.py
 import json
 import re
 from bs4 import BeautifulSoup

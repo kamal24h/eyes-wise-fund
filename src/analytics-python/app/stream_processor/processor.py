@@ -1,3 +1,4 @@
+# src/analytics-python/app/stream_processor/processor.py
 import msgpack
 import redis.asyncio as redis
 from app.core.config import STREAM_KEY, CONSUMER_GROUP, PUBSUB_CHANNEL, ORDERBOOK_CHANNEL   

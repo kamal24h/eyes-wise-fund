@@ -1,3 +1,4 @@
+# src/analytics-python/app/main.py
 import asyncio
 import logging
 import os

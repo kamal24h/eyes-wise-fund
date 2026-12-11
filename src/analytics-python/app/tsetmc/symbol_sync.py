@@ -1,3 +1,4 @@
+# src/analytics-python/app/tsetmc/symbol_sync.py
 import asyncio
 import logging
 import re
