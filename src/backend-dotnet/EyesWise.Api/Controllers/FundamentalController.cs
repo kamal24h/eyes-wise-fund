@@ -9,10 +9,18 @@ namespace EyesWise.Api.Controllers;
 public class FundamentalController : ControllerBase
 {
     private readonly EyesWiseDbContext _dbContext;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<FundamentalController> _logger;
+    private const string AnalyticsClientName = "analytics";
 
-    public FundamentalController(EyesWiseDbContext dbContext)
+    public FundamentalController(
+        EyesWiseDbContext dbContext,
+        IHttpClientFactory httpClientFactory,
+        ILogger<FundamentalController> logger)
     {
         _dbContext = dbContext;
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
     }
 
     [HttpGet("reports")]
@@ -28,11 +36,8 @@ public class FundamentalController : ControllerBase
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
-        {
             query = query.Where(r =>
-                r.Symbol.Ticker.Contains(search) ||
-                r.Symbol.CompanyName.Contains(search));
-        }
+                r.Symbol.Ticker.Contains(search) || r.Symbol.CompanyName.Contains(search));
 
         if (fiscalYear.HasValue)
             query = query.Where(r => r.FiscalYear == fiscalYear.Value);
@@ -59,14 +64,13 @@ public class FundamentalController : ControllerBase
                 r.NetProfit,
                 r.Eps,
                 r.TotalAssets,
+                r.TotalLiabilities,
                 r.ShareholdersEquity,
                 // محاسبه نسبت‌های بنیادی در سطح کوئری
                 NetProfitMargin = r.Revenue > 0
-                    ? Math.Round((double)(r.NetProfit / r.Revenue) * 100, 2)
-                    : 0,
+                    ? Math.Round((double)(r.NetProfit / r.Revenue) * 100, 2) : 0,
                 Roe = r.ShareholdersEquity > 0
-                    ? Math.Round((double)(r.NetProfit / r.ShareholdersEquity) * 100, 2)
-                    : 0
+                    ? Math.Round((double)(r.NetProfit / r.ShareholdersEquity) * 100, 2) : 0
             })
             .ToListAsync(ct);
 
@@ -77,26 +81,43 @@ public class FundamentalController : ControllerBase
     public async Task<IActionResult> GetSymbolFundamental(
         string isin,
         [FromQuery] bool refresh,
-        [FromServices] IHttpClientFactory httpClientFactory,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(isin))
-            return BadRequest("ISIN is required.");
+            return BadRequest(new { Message = "ISIN is required." });
 
-        var client = httpClientFactory.CreateClient();
-        client.Timeout = TimeSpan.FromSeconds(30);
-
+        var client = _httpClientFactory.CreateClient(AnalyticsClientName);
         var analyticsBaseUrl = Environment.GetEnvironmentVariable("ANALYTICS_SERVICE_URL")
-                            ?? "http://analytics:8000";
-
+                               ?? "http://analytics:8000";
         var url = $"{analyticsBaseUrl.TrimEnd('/')}/api/fundamentals/{Uri.EscapeDataString(isin)}?refresh={refresh.ToString().ToLowerInvariant()}";
-        var response = await client.GetAsync(url, ct);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.GetAsync(url, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Analytics service unavailable for {Isin}", isin);
+            return StatusCode(502, new { Message = "سرویس تحلیل در دسترس نیست." });
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Analytics service timeout for {Isin}", isin);
+            return StatusCode(504, new { Message = "سرویس تحلیل پاسخ نداد (timeout)." });
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return NotFound(new { Message = $"نماد {isin} یافت نشد." });
 
         if (!response.IsSuccessStatusCode)
-            return StatusCode((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+        {
+            var err = await response.Content.ReadAsStringAsync(ct);
+            _logger.LogWarning("Analytics returned {Status}: {Body}", (int)response.StatusCode, err);
+            return StatusCode((int)response.StatusCode, new { Message = "خطا در دریافت داده از سرویس تحلیل.", Detail = err });
+        }
 
         var json = await response.Content.ReadAsStringAsync(ct);
         return Content(json, "application/json");
     }
-
 }

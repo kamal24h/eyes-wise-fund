@@ -1,17 +1,13 @@
-using EyesWise.Application.Interfaces;
 using EyesWise.Infrastructure;
-using EyesWise.Infrastructure.Caching;
 using EyesWise.Infrastructure.Persistence;
-using EyesWise.Infrastructure.Repositories;
 using EyesWise.RealTime;
 using EyesWise.RealTime.Hubs;
-using Microsoft.EntityFrameworkCore;
-using Scalar.AspNetCore;
-using StackExchange.Redis;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
-using DependencyInjection = EyesWise.Infrastructure.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
+using Scalar.AspNetCore;
+using System.Text;
+
 
 var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
@@ -50,7 +46,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddHttpClient();
+//builder.Services.AddHttpClient();
+
+builder.Services
+    .AddHttpClient("analytics", client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(30);
+    })
+    .AddStandardResilienceHandler(options =>
+    {
+        options.Retry.MaxRetryAttempts = 2;
+        options.Retry.BackoffType = Polly.DelayBackoffType.Exponential;
+        options.CircuitBreaker.FailureRatio = 0.5;
+        options.CircuitBreaker.MinimumThroughput = 10;
+        options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+        options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(25);
+        options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(40);
+    });
 
 #region Add CORS
 

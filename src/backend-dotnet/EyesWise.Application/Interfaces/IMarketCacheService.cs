@@ -1,24 +1,30 @@
+using MessagePack;
 
 namespace EyesWise.Application.Interfaces;
 
+[MessagePackObject]
 public record LiveSymbolState(
-    string Isin,
-    double LastPrice,
-    long Volume,
-    float BuyerPower,
-    long Timestamp
+    [property: Key(0)] string Isin,
+    [property: Key(1)] double LastPrice,
+    [property: Key(2)] long Volume,
+    [property: Key(3)] float BuyerPower,
+    [property: Key(4)] long Timestamp
 );
 
+// ⚠️ Python آرایه‌ی ۳ عنصری [count, volume, price] می‌فرستد — نه map
+[MessagePackObject]
 public record OrderBookLevel(
-    int Count,
-    long Volume,
-    double Price
+    [property: Key(0)] int Count,
+    [property: Key(1)] long Volume,
+    [property: Key(2)] double Price
 );
 
+// ⚠️ Python آرایه‌ی ۳ عنصری [isin, bids, asks] می‌فرستد
+[MessagePackObject]
 public record SymbolOrderBook(
-    string Isin,
-    List<OrderBookLevel> Bids,
-    List<OrderBookLevel> Asks
+    [property: Key(0)] string Isin,
+    [property: Key(1)] List<OrderBookLevel> Bids,
+    [property: Key(2)] List<OrderBookLevel> Asks
 );
 
 public interface IMarketCacheService

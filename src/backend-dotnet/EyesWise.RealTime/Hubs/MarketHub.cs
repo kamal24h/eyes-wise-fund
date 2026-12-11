@@ -22,9 +22,7 @@ public class MarketHub : Hub<IMarketClient>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         if (exception is not null)
-        {
             _logger.LogWarning(exception, "اتصال کلاینت {ConnectionId} با خطا قطع شد.", Context.ConnectionId);
-        }
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -34,7 +32,6 @@ public class MarketHub : Hub<IMarketClient>
     public async Task SubscribeToSymbol(string isin)
     {
         if (!IsValidIsin(isin)) return;
-
         await Groups.AddToGroupAsync(Context.ConnectionId, GetSymbolGroup(isin));
     }
 
@@ -44,7 +41,6 @@ public class MarketHub : Hub<IMarketClient>
     public async Task UnsubscribeFromSymbol(string isin)
     {
         if (!IsValidIsin(isin)) return;
-
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetSymbolGroup(isin));
     }
 

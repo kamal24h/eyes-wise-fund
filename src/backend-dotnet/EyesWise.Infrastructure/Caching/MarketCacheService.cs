@@ -7,6 +7,8 @@ namespace EyesWise.Infrastructure.Caching;
 public class MarketCacheService : IMarketCacheService
 {
     private readonly IDatabase _db;
+    private static readonly MessagePackSerializerOptions MsgPackOptions =
+        MessagePackSerializerOptions.Standard.WithSecurity(MessagePackSecurity.UntrustedData);
 
     public MarketCacheService(IConnectionMultiplexer redis)
     {
@@ -16,41 +18,25 @@ public class MarketCacheService : IMarketCacheService
     public async Task<LiveSymbolState?> GetLiveStateAsync(string isin, CancellationToken ct = default)
     {
         var entries = await _db.HashGetAllAsync($"symbol:live:{isin}");
-        if (entries.Length == 0) return null;
-
-        var dict = entries.ToDictionary(x => x.Name.ToString(), x => x.Value);
-
-        return new LiveSymbolState(
-            Isin: isin,
-            LastPrice: (double)dict["price"],
-            Volume: (long)dict["volume"],
-            BuyerPower: (float)dict["buyer_power"],
-            Timestamp: (long)dict["ts"]
-        );
+        return ParseLiveState(isin, entries);
     }
 
-    public async Task<IReadOnlyList<LiveSymbolState>> GetMarketWatchAsync(IEnumerable<string> isins, CancellationToken ct = default)
+    public async Task<IReadOnlyList<LiveSymbolState>> GetMarketWatchAsync(
+        IEnumerable<string> isins, CancellationToken ct = default)
     {
         var batch = _db.CreateBatch();
-        var tasks = isins.Select(isin => new { Isin = isin, Task = batch.HashGetAllAsync($"symbol:live:{isin}") }).ToList();
+        var tasks = isins
+            .Select(isin => new { Isin = isin, Task = batch.HashGetAllAsync($"symbol:live:{isin}") })
+            .ToList();
         batch.Execute();
 
         var results = new List<LiveSymbolState>(tasks.Count);
         foreach (var item in tasks)
         {
             var entries = await item.Task;
-            if (entries.Length == 0) continue;
-
-            var dict = entries.ToDictionary(x => x.Name.ToString(), x => x.Value);
-            results.Add(new LiveSymbolState(
-                item.Isin,
-                (double)dict["price"],
-                (long)dict["volume"],
-                (float)dict["buyer_power"],
-                (long)dict["ts"]
-            ));
+            var state = ParseLiveState(item.Isin, entries);
+            if (state is not null) results.Add(state);
         }
-
         return results;
     }
 
@@ -59,7 +45,76 @@ public class MarketCacheService : IMarketCacheService
         var bytes = await _db.HashGetAsync($"symbol:orderbook:{isin}", "data");
         if (bytes.IsNullOrEmpty) return null;
 
-        return MessagePackSerializer.Deserialize<SymbolOrderBook>((byte[])bytes!, cancellationToken: ct);
+        try
+        {
+            // Python: msgpack.packb([isin, bids, asks]) — آرایه‌ی ۳ عنصری
+            return MessagePackSerializer.Deserialize<SymbolOrderBook>(
+                (byte[])bytes!, MsgPackOptions, ct);
+        }
+        catch (MessagePackSerializationException)
+        {
+            // سازگاری عقب‌رو: اگر داده‌ی قدیمی به شکل دیگری ذخیره شده
+            return null;
+        }
     }
 
+    private static LiveSymbolState? ParseLiveState(string isin, HashEntry[] entries)
+    {
+        if (entries.Length == 0) return null;
+
+        var dict = entries.ToDictionary(x => x.Name.ToString(), x => x.Value);
+
+        // 1) اگر داده به‌صورت msgpack باینری در فیلد "data" ذخیره شده (poller جدید)
+        if (dict.TryGetValue("data", out var dataBytes) && !dataBytes.IsNullOrEmpty)
+        {
+            try
+            {
+                var arr = MessagePackSerializer.Deserialize<object[]>(
+                    (byte[])dataBytes!, MsgPackOptions);
+                if (arr is { Length: >= 5 })
+                {
+                    return new LiveSymbolState(
+                        Isin: arr[0]?.ToString() ?? isin,
+                        LastPrice: Convert.ToDouble(arr[1]),
+                        Volume: Convert.ToInt64(arr[2]),
+                        BuyerPower: Convert.ToSingle(arr[3]),
+                        Timestamp: Convert.ToInt64(arr[4])
+                    );
+                }
+            }
+            catch (MessagePackSerializationException) { /* fallback به فیلدهای تخت */ }
+        }
+
+        // 2) فیلدهای تخت — پشتیبانی از هر دو camelCase و snake_case
+        var price = TryGetDouble(dict, "lastPrice", "price");
+        if (price is null) return null;
+
+        return new LiveSymbolState(
+            Isin: isin,
+            LastPrice: price.Value,
+            Volume: TryGetLong(dict, "volume") ?? 0,
+            BuyerPower: (float)(TryGetDouble(dict, "buyerPower", "buyer_power") ?? 1.0),
+            Timestamp: TryGetLong(dict, "ts") ?? 0
+        );
+    }
+
+    private static double? TryGetDouble(Dictionary<string, RedisValue> dict, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (dict.TryGetValue(key, out var v) && !v.IsNullOrEmpty && double.TryParse(v, out var d))
+                return d;
+        }
+        return null;
+    }
+
+    private static long? TryGetLong(Dictionary<string, RedisValue> dict, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (dict.TryGetValue(key, out var v) && !v.IsNullOrEmpty && long.TryParse(v, out var l))
+                return l;
+        }
+        return null;
+    }
 }
