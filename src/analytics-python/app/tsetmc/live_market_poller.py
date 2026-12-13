@@ -97,15 +97,22 @@ class TsetmcLiveMarketPoller:
             )
 
             # ج) OrderBookDto
-            limits = sorted(row.get("bl") or [], key=lambda x: int(x.get("number") or 0))
-            bids = [
-                [int(l.get("zOrdMeDem") or 0), int(l.get("qTitMeDem") or 0), float(l.get("pMeDem") or 0)]
-                for l in limits if int(l.get("pMeDem") or 0) > 0
-            ][:5]
-            asks = [
-                [int(l.get("zOrdMeOf") or 0), int(l.get("qTitMeOf") or 0), float(l.get("pMeOf") or 0)]
-                for l in limits if int(l.get("pMeOf") or 0) > 0
-            ][:5]
+            limits = row.get("blDs") or []
+            bids = sorted(
+                [
+                    [int(l.get("zmd") or 0), int(l.get("qmd") or 0), float(l.get("pmd") or 0)]
+                    for l in limits if float(l.get("pmd") or 0) > 0
+                ],
+                key=lambda x: -x[2],  # نزولی بر اساس قیمت
+            )[:5]
+            asks = sorted(
+                [
+                    [int(l.get("zmo") or 0), int(l.get("qmo") or 0), float(l.get("pmo") or 0)]
+                    for l in limits if float(l.get("pmo") or 0) > 0
+                ],
+                key=lambda x: x[2],  # صعودی
+            )[:5]
+            
 
             ob_bytes = msgpack.packb([isin, bids, asks], use_bin_type=True)
             pipe.hset(f"symbol:orderbook:{isin}", "data", ob_bytes)
