@@ -48,7 +48,8 @@ class TsetmcSymbolSynchronizer:
                 ticker = clean_persian(row.get("lva") or row.get("lVal18AFC") or "")
                 name = clean_persian(row.get("lvc") or row.get("lVal30") or "")
                 ins_code = str(row.get("insCode") or "")
-                isin = str(row.get("instrumentID") or "").strip()
+                isin = str(row.get("insID") or "").strip()
+
 
                 # فیلتر کردن اوراق بدهی، اختیار معامله و آتی (مطابق منطق pytse_client)
                 if not ticker or not isin or re.search(r"\d+$", ticker):
