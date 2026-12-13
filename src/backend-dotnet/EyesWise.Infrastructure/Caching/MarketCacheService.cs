@@ -1,18 +1,23 @@
 ﻿using EyesWise.Application.Interfaces;
 using MessagePack;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
+using System.Globalization;
 
 namespace EyesWise.Infrastructure.Caching;
 
 public class MarketCacheService : IMarketCacheService
 {
     private readonly IDatabase _db;
+    private readonly ILogger<MarketCacheService> _logger;
+
     private static readonly MessagePackSerializerOptions MsgPackOptions =
         MessagePackSerializerOptions.Standard.WithSecurity(MessagePackSecurity.UntrustedData);
 
-    public MarketCacheService(IConnectionMultiplexer redis)
+    public MarketCacheService(IConnectionMultiplexer redis, ILogger<MarketCacheService> logger)
     {
         _db = redis.GetDatabase();
+        _logger = logger;
     }
 
     public async Task<LiveSymbolState?> GetLiveStateAsync(string isin, CancellationToken ct = default)
@@ -48,12 +53,21 @@ public class MarketCacheService : IMarketCacheService
         try
         {
             // Python: msgpack.packb([isin, bids, asks]) — آرایه‌ی ۳ عنصری
+            // نکته: SymbolOrderBook باید با [MessagePackObject] و [Key(0..2)] تعریف شده باشد
+            // تا با فرمت آرایه‌ای سازگار باشد.
             return MessagePackSerializer.Deserialize<SymbolOrderBook>(
                 (byte[])bytes!, MsgPackOptions, ct);
         }
-        catch (MessagePackSerializationException)
+        catch (MessagePackSerializationException ex)
         {
-            // سازگاری عقب‌رو: اگر داده‌ی قدیمی به شکل دیگری ذخیره شده
+            _logger.LogWarning(ex,
+                "خطا در دی‌سریالایز order book برای isin {Isin}؛ احتمالاً SymbolOrderBook با فرمت آرایه‌ای Python سازگار نیست.",
+                isin);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "خطای غیرمنتظره در دی‌سریالایز order book برای isin {Isin}", isin);
             return null;
         }
     }
@@ -98,12 +112,20 @@ public class MarketCacheService : IMarketCacheService
         );
     }
 
-    private static double? TryGetDouble(Dictionary<string, RedisValue> dict, params string[] keys)
+    private static double? TryGetDouble(
+        Dictionary<string, RedisValue> dict, params string[] keys)
     {
         foreach (var key in keys)
         {
-            if (dict.TryGetValue(key, out var v) && !v.IsNullOrEmpty && double.TryParse(v, out var d))
+            if (dict.TryGetValue(key, out var v)
+                && !v.IsNullOrEmpty
+                && double.TryParse(v.ToString(),
+                       NumberStyles.Float | NumberStyles.AllowThousands,
+                       CultureInfo.InvariantCulture,
+                       out var d))
+            {
                 return d;
+            }
         }
         return null;
     }
@@ -112,8 +134,12 @@ public class MarketCacheService : IMarketCacheService
     {
         foreach (var key in keys)
         {
-            if (dict.TryGetValue(key, out var v) && !v.IsNullOrEmpty && long.TryParse(v, out var l))
+            if (dict.TryGetValue(key, out var v)
+                && !v.IsNullOrEmpty
+                && long.TryParse(v.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+            {
                 return l;
+            }
         }
         return null;
     }

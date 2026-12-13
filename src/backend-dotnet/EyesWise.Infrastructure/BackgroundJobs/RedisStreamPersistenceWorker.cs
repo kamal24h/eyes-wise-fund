@@ -27,7 +27,17 @@ public class RedisStreamPersistenceWorker : BackgroundService
     private const int MaxBatchSize = 200;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(5);
 
+    // رفرش نقشه نمادها (برای نمادهای جدید)
+    private static readonly TimeSpan SymbolMapRefreshInterval = TimeSpan.FromMinutes(5);
+
+    // بازه‌ی reclaim پیام‌های معلق (PEL) برای جلوگیری از leak
+    private static readonly TimeSpan PendingReclaimIdle = TimeSpan.FromMinutes(2);
+
     private readonly ConcurrentDictionary<string, int> _symbolIdCache = new();
+    private DateTime _lastSymbolMapRefreshUtc = DateTime.MinValue;
+
+    // شناسه‌ی پیام‌هایی که به‌خاطر isin ناشناخته parse نشدند؛ ack نمی‌شوند تا بعد از refresh دوباره تلاش شوند
+    private readonly ConcurrentDictionary<string, bool> _deferredAckIds = new();
 
     private static readonly MessagePackSerializerOptions MsgPackOptions =
         MessagePackSerializerOptions.Standard.WithSecurity(MessagePackSecurity.UntrustedData);
@@ -59,8 +69,9 @@ public class RedisStreamPersistenceWorker : BackgroundService
             }
         }
 
-        // 2. بارگذاری اولیه نقشه ISIN به SymbolId در حافظه برای حذف کوئری‌های تکراری
+        // 2. بارگذاری اولیه نقشه ISIN به SymbolId در حافظه
         await RefreshSymbolMapAsync(stoppingToken);
+        _lastSymbolMapRefreshUtc = DateTime.UtcNow;
 
         var tickBuffer = new List<IntradayTick>(MaxBatchSize);
         var messageIdsBuffer = new List<(string Stream, RedisValue Id)>(MaxBatchSize);
@@ -70,25 +81,64 @@ public class RedisStreamPersistenceWorker : BackgroundService
         {
             try
             {
+                // رفرش دوره‌ای نقشه نمادها
+                if (DateTime.UtcNow - _lastSymbolMapRefreshUtc >= SymbolMapRefreshInterval)
+                {
+                    await RefreshSymbolMapAsync(stoppingToken);
+                    _lastSymbolMapRefreshUtc = DateTime.UtcNow;
+                }
+
+                // reclaim پیام‌های معلق (PEL) برای جلوگیری از leak
+                await ReclaimPendingAsync(db, StreamRawKey, stoppingToken);
+                await ReclaimPendingAsync(db, StreamTicksKey, stoppingToken);
+
                 var rawEntries = await db.StreamReadGroupAsync(StreamRawKey, GroupName, ConsumerName, ">", count: 100);
                 var tickEntries = await db.StreamReadGroupAsync(StreamTicksKey, GroupName, ConsumerName, ">", count: 100);
 
                 var totalRead = 0;
+
                 foreach (var entry in rawEntries)
                 {
-                    if (TryParseLegacyFlatTick(entry, out var tick)) tickBuffer.Add(tick!);
+                    if (TryParseLegacyFlatTick(entry, out var tick))
+                    {
+                        tickBuffer.Add(tick!);
+                    }
+                    else
+                    {
+                        // اگر isin ناشناخته بود، ack را به تعویق بینداز تا بعد از refresh دوباره تلاش شود
+                        var isin = GetIsinSafe(entry);
+                        if (isin is not null && !_symbolIdCache.ContainsKey(isin))
+                        {
+                            _deferredAckIds[entry.Id.ToString()] = true;
+                            totalRead++;
+                            continue;
+                        }
+                    }
                     messageIdsBuffer.Add((StreamRawKey, entry.Id));
                     totalRead++;
                 }
+
                 foreach (var entry in tickEntries)
                 {
-                    if (TryParseMsgPackTick(entry, out var tick)) tickBuffer.Add(tick!);
+                    if (TryParseMsgPackTick(entry, out var tick))
+                    {
+                        tickBuffer.Add(tick!);
+                    }
+                    else
+                    {
+                        var isin = GetIsinSafe(entry);
+                        if (isin is not null && !_symbolIdCache.ContainsKey(isin))
+                        {
+                            _deferredAckIds[entry.Id.ToString()] = true;
+                            totalRead++;
+                            continue;
+                        }
+                    }
                     messageIdsBuffer.Add((StreamTicksKey, entry.Id));
                     totalRead++;
-                } else
-                {
-                    // جلوگیری از چرخش بیکار CPU زمانی که بازار بسته است
+                }
 
+                // جلوگیری از چرخش بیکار CPU زمانی که بازار بسته است
                 if (totalRead == 0)
                 {
                     await Task.Delay(250, stoppingToken);
@@ -114,6 +164,38 @@ public class RedisStreamPersistenceWorker : BackgroundService
 
         if (messageIdsBuffer.Count > 0)
             await FlushToDatabaseAsync(db, tickBuffer, messageIdsBuffer, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// reclaim پیام‌های معلق قدیمی که ack نشده‌اند (مثلاً به‌خاطر crash قبلی)
+    /// تا از انباشت PEL و از دست رفتن داده جلوگیری شود.
+    /// </summary>
+    private async Task ReclaimPendingAsync(IDatabase db, string stream, CancellationToken ct)
+    {
+        try
+        {
+            var pending = await db.StreamPendingAsync(stream, GroupName);
+            if (pending.PendingMessageCount == 0) return;
+
+            var reclaimed = await db.StreamAutoClaimAsync(
+                stream, GroupName, ConsumerName, (long)PendingReclaimIdle.TotalMilliseconds,
+                "0-0", count: 50);
+
+            if (reclaimed.ClaimedEntries.Length > 0)
+            {
+                _logger.LogWarning(
+                    "Reclaim: {Count} پیام معلق از stream {Stream} بازیابی شد.",
+                    reclaimed.ClaimedEntries.Length, stream);
+            }
+        }
+        catch (RedisServerException ex) when (ex.Message.Contains("NOGROUP"))
+        {
+            // گروه هنوز ساخته نشده
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "خطا در reclaim پیام‌های معلق stream {Stream}", stream);
+        }
     }
 
     private async Task FlushToDatabaseAsync(
@@ -146,6 +228,29 @@ public class RedisStreamPersistenceWorker : BackgroundService
 
         ticks.Clear();
         messageIds.Clear();
+    }
+
+    /// <summary>استخراج امن isin از یک entry، مستقل از schema.</summary>
+    private static string? GetIsinSafe(StreamEntry entry)
+    {
+        var dict = entry.Values.ToDictionary(x => x.Name.ToString(), x => x.Value);
+        if (dict.TryGetValue("isin", out var isinVal) && !isinVal.IsNullOrEmpty)
+            return isinVal.ToString();
+
+        if (dict.TryGetValue("payload", out var payloadVal) && !payloadVal.IsNullOrEmpty)
+        {
+            try
+            {
+                var arr = MessagePackSerializer.Deserialize<object[]>((byte[])payloadVal!, MsgPackOptions);
+                return arr.Length > 0 ? arr[0]?.ToString() : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>پشتیبانی از schema قدیمی processor.py/market_simulator.py: فیلدهای تخت.</summary>
@@ -221,14 +326,32 @@ public class RedisStreamPersistenceWorker : BackgroundService
 
     private async Task RefreshSymbolMapAsync(CancellationToken ct)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<EyesWiseDbContext>();
-        var symbols = await dbContext.Symbols
-            .AsNoTracking()
-            .Select(s => new { s.Isin, s.Id })
-            .ToListAsync(ct);
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<EyesWiseDbContext>();
+            var symbols = await dbContext.Symbols
+                .AsNoTracking()
+                .Select(s => new { s.Isin, s.Id })
+                .ToListAsync(ct);
 
-        foreach (var s in symbols)
-            _symbolIdCache[s.Isin] = s.Id;
+            var added = 0;
+            foreach (var s in symbols)
+            {
+                if (_symbolIdCache.TryAdd(s.Isin, s.Id))
+                    added++;
+            }
+
+            if (added > 0)
+                _logger.LogInformation("نقشه نمادها رفرش شد. {Count} نماد جدید اضافه شد.", added);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // shutdown
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "خطا در رفرش نقشه نمادها");
+        }
     }
 }

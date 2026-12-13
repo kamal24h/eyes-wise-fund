@@ -13,7 +13,10 @@ public class DailyCandleAggregationWorker : BackgroundService
     private readonly ILogger<DailyCandleAggregationWorker> _logger;
 
     // منطقه زمانی تهران برای تنظیم دقیق ساعت پایان بازار (13:00)
-    private static readonly TimeZoneInfo TehranTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
+    private static readonly TimeZoneInfo TehranTimeZone = ResolveTehranTimeZone();
+
+    // ساعت اجرای تجمیع (تهران): 13:05
+    private static readonly TimeOnly RunAtTehran = new(13, 5);
 
     public DailyCandleAggregationWorker(
         IServiceScopeFactory scopeFactory,
@@ -25,27 +28,63 @@ public class DailyCandleAggregationWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // ---- Catch-up: اگر بعد از ساعت اجرا استارت شدیم، روز معاملاتی اخیر را همین حالا تجمیع کن ----
+        try
+        {
+            await CatchUpAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "خطا در catch-up اولیه تجمیع کندل روزانه");
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             var delay = CalculateDelayUntilNextRun();
             _logger.LogInformation("سرویس تجمیع کندل روزانه تا {Delay} دیگر اجرا خواهد شد.", delay);
 
-            try { await Task.Delay(delay, stoppingToken); }
-            catch (OperationCanceledException) { break; }
+            try
+            {
+                await Task.Delay(delay, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
 
             var tehranNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTimeZone);
 
             // بورس تهران پنج‌شنبه و جمعه تعطیل است
             if (tehranNow.DayOfWeek is DayOfWeek.Thursday or DayOfWeek.Friday)
-            {
                 continue;
 
             await AggregateDailyCandlesAsync(DateOnly.FromDateTime(tehranNow), stoppingToken);
         }
     }
 
+    /// <summary>
+    /// اگر worker بعد از ساعت 13:05 استارت شود و روز معاملاتی باشد،
+    /// همان روز را تجمیع می‌کند تا داده‌ی روز جاری از دست نرود.
+    /// </summary>
+    private async Task CatchUpAsync(CancellationToken ct)
+    {
+        var tehranNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTimeZone);
+
+        if (tehranNow.DayOfWeek is DayOfWeek.Thursday or DayOfWeek.Friday)
+            return;
+
+        var todayRun = tehranNow.Date.Add(RunAtTehran.ToTimeSpan());
+        if (tehranNow >= todayRun)
+        {
+            _logger.LogInformation("Catch-up: تجمیع روز جاری ({Date}) آغاز می‌شود.", DateOnly.FromDateTime(tehranNow));
+            await AggregateDailyCandlesAsync(DateOnly.FromDateTime(tehranNow), ct);
+        }
+    }
+
     public async Task AggregateDailyCandlesAsync(DateOnly targetDateTehran, CancellationToken ct)
     {
+        // بازه‌ی روز بر اساس منطقه‌ی زمانی تهران محاسبه می‌شود (نه UTC)
         var tehranStart = targetDateTehran.ToDateTime(TimeOnly.MinValue);
         var startUtc = TimeZoneInfo.ConvertTimeToUtc(
             DateTime.SpecifyKind(tehranStart, DateTimeKind.Unspecified), TehranTimeZone);
@@ -99,6 +138,10 @@ public class DailyCandleAggregationWorker : BackgroundService
                 "تجمیع کندل‌های روز {Date} انجام شد. ردیف‌های به‌روزشده: {Rows}",
                 targetDateTehran, affectedRows);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // خروج تمیز هنگام shutdown
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "خطا در تجمیع کندل‌های روزانه برای تاریخ {Date}", targetDateTehran);
@@ -108,9 +151,31 @@ public class DailyCandleAggregationWorker : BackgroundService
     private static TimeSpan CalculateDelayUntilNextRun()
     {
         var tehranNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTimeZone);
-        var nextRunTehran = tehranNow.Date.AddHours(13).AddMinutes(5);
+        var nextRunTehran = tehranNow.Date.Add(RunAtTehran.ToTimeSpan());
         if (tehranNow >= nextRunTehran)
             nextRunTehran = nextRunTehran.AddDays(1);
         return nextRunTehran - tehranNow;
+    }
+
+    /// <summary>
+    /// در برخی ایمیج‌های لینوکسی (مثلاً alpine) ممکن است tzdata نصب نباشد.
+    /// این متد یک fallback با offset ثابت +03:30 می‌سازد.
+    /// </summary>
+    private static TimeZoneInfo ResolveTehranTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return TimeZoneInfo.CreateCustomTimeZone(
+                "Asia/Tehran-Fallback", TimeSpan.FromMinutes(210), "Tehran", "Tehran");
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return TimeZoneInfo.CreateCustomTimeZone(
+                "Asia/Tehran-Fallback", TimeSpan.FromMinutes(210), "Tehran", "Tehran");
+        }
     }
 }
