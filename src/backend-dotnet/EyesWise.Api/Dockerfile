@@ -23,6 +23,6 @@ COPY --from=build /app/publish .
 EXPOSE 5000
 
 # اجرا با کاربر غیرروت پیش‌فرض مایکروسافت برای امنیت بیشتر کانتینر
-USER $APP_UID
+# USER $APP_UID
 
 ENTRYPOINT ["dotnet", "EyesWise.Api.dll"]

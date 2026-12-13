@@ -11,7 +11,7 @@ services:
       MSSQL_MEMORY_LIMIT_MB: "2560"
     ports:
       # در محیط پروداکشن بهتر است فقط روی 127.0.0.1 باز باشد تا از بیرون قابل دسترس نباشد
-      - "127.0.0.1:1433:1433"
+      - "14033:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
     networks:
@@ -40,7 +40,7 @@ services:
       --maxmemory 512mb
       --maxmemory-policy allkeys-lru
     ports:
-      - "127.0.0.1:6379:6379"
+      - "6379:6379"
     volumes:
       - redis_data:/data
     networks:
