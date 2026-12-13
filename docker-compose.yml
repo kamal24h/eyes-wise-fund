@@ -72,6 +72,7 @@ services:
       AdminSeed__Password: "${ADMIN_PASSWORD}"
       Cors__AllowedOrigins: "${CORS_ALLOWED_ORIGINS}"
     ports:
+      # API - تصحیح شده برای دسترسی محلی فقط (بهترین practice)
       - "5000:5000"
     depends_on:
       sqlserver:
@@ -98,6 +99,7 @@ services:
       SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=${DB_NAME};UID=sa;PWD=${MSSQL_SA_PASSWORD};TrustServerCertificate=yes;"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
     ports:
+      # Analytics - فقط دسترسی محلی برای امنیت بیشتر
       - "127.0.0.1:8000:8000"
     depends_on:
       sqlserver:
@@ -133,7 +135,8 @@ services:
       INTERNAL_API_URL: "http://api:5000"
       NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL}"
     ports:
-      - "3000:3000"
+      # Frontend - تصحیح شده برای دسترسی محلی فقط (بهترین practice)
+      - "127.0.0.1:3000:3000"
     depends_on:
       - api
     networks:

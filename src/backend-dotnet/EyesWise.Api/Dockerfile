@@ -20,6 +20,10 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 # پورت پیش‌فرض کانتینر در .NET 8 به بالا 8080 است اما با تنظیم ASPNETCORE_URLS در docker-compose روی 5000 گوش می‌دهد
+# ایجاد کاربر غیرروت برای امنیت بیشتر
+# RUN useradd --create-home --uid 1000 appuser && \
+#     chown -R appuser:appuser /app
+
 EXPOSE 5000
 
 # اجرا با کاربر غیرروت پیش‌فرض مایکروسافت برای امنیت بیشتر کانتینر

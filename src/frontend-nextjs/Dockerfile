@@ -20,6 +20,9 @@ ENV NODE_ENV=production
 
 # استفاده از فلگ --turbopack برای هماهنگی با @tailwindcss/turbopack در package.json
 RUN ./node_modules/.bin/next build --turbopack
+# بیلد Next.js - بدون turbopack برای stability بیشتر در production
+# Turbopack هنوز experimental است و ممکن است مشاکل ایجاد کند
+# RUN NODE_OPTIONS="--max-old-space-size=3072" ./node_modules/.bin/next build
 
 FROM node:22-alpine AS runner
 WORKDIR /app

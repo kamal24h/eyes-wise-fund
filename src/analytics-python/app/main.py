@@ -23,7 +23,7 @@ logger = logging.getLogger("AnalyticsOrchestrator")
 
 SQL_CONN_STR = os.getenv(
     "SQL_CONNECTION_STRING",
-    "DRIVER={ODBC Driver 18 for SQL Server};Server=(localdb)\\MSSQLLocalDB;Database=EyesWiseDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;",
+    "DRIVER={ODBC Driver 18 for SQL Server};Server=sqlserver,1433;Database=EyesWiseFund; User Id=sa; Password=EyesWise_Operation@123!; TrustServerCertificate=true;",
 )
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
