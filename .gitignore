@@ -67,4 +67,4 @@ src/backend-dotnet/.vs
 src/analytics-python/venv/
 
 *.pyc
-
+*.zip

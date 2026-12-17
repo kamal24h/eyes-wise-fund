@@ -77,8 +77,8 @@ builder.Services.AddCors(options =>
         //policy.WithOrigins(allowedOrigins)
         policy.AllowAnyOrigin()
               .AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowCredentials();
+              .AllowAnyMethod();
+              //.AllowCredentials();
     });
 });
 
