@@ -40,13 +40,27 @@ public class AuthController : ControllerBase
             FullName = dto.FullName.Trim(),
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
+            Role = "User",
+            IsActive = true,
             Tier = SubscriptionTier.Pro
         };
 
         _db.Users.Add(user);
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new { Token = GenerateToken(user), User = new { user.Id, user.FullName, user.Email, Tier = user.Tier.ToString() } });
+        return Ok(new
+        {
+            Token = GenerateToken(user),
+            User = new
+            {
+                user.Id,
+                user.FullName,
+                user.Email,
+                user.Role,
+                user.IsActive,
+                Tier = user.Tier.ToString()
+            }
+        });
     }
 
     [HttpPost("login")]
@@ -58,8 +72,24 @@ public class AuthController : ControllerBase
         if (user is null || !BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash))
             return Unauthorized(new { Message = "ایمیل یا رمز عبور اشتباه است." });
 
-        return Ok(new { Token = GenerateToken(user), User = new { user.Id, user.FullName, user.Email, Tier = user.Tier.ToString() } });
+        if (!user.IsActive)
+            return StatusCode(StatusCodes.Status403Forbidden, new { Message = "حساب کاربری شما غیرفعال شده است. با مدیر سیستم تماس بگیرید." });
+
+        return Ok(new
+        {
+            Token = GenerateToken(user),
+            User = new
+            {
+                user.Id,
+                user.FullName,
+                user.Email,
+                user.Role,
+                user.IsActive,
+                Tier = user.Tier.ToString()
+            }
+        });
     }
+
 
     [Authorize]
     [HttpGet("dashboard")]
@@ -212,6 +242,8 @@ public class AuthController : ControllerBase
         return Ok(new { Message = $"نماد {position.Symbol.Ticker} از پرتفوی حذف شد." });
     }
 
+    // سایر متدهای dashboard, watchlist, portfolio بدون تغییر باقی می‌مانند...
+
     private string GenerateToken(User user)
     {
         var claims = new[]
@@ -219,6 +251,7 @@ public class AuthController : ControllerBase
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.FullName),
+            new Claim(ClaimTypes.Role, user.Role),
             new Claim("tier", user.Tier.ToString())
         };
 

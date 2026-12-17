@@ -72,10 +72,11 @@ public static class DatabaseSeeder
         var existingAdmin = await context.Users.FirstOrDefaultAsync(u => u.Email == adminEmail);
         if (existingAdmin is not null)
         {
-            // به‌روزرسانی رمز عبور با BCrypt در صورت وجود قبلی کاربر ادمین
             existingAdmin.PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword);
+            existingAdmin.Role = "Admin";
+            existingAdmin.IsActive = true;
             await context.SaveChangesAsync();
-            logger.LogInformation("رمز عبور حساب کاربری ادمین ({Email}) با BCrypt به‌روزرسانی شد.", adminEmail);
+            logger.LogInformation("رمز عبور و نقش حساب کاربری ادمین ({Email}) به‌روزرسانی شد.", adminEmail);
             return;
         }
 
@@ -85,6 +86,8 @@ public static class DatabaseSeeder
         {
             FullName = "مدیر سیستم آیزوایزفاند",
             Email = adminEmail,
+            Role = "Admin",
+            IsActive = true,
             Tier = SubscriptionTier.Institutional,
             CreatedAtUtc = DateTime.UtcNow,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword)
