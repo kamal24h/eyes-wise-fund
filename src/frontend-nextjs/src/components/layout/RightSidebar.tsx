@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,9 +8,9 @@ import {
   CandlestickChart,
   ChevronDown,
   FileSpreadsheet,
-  LayoutDashboard,
   PieChart,
   Settings,
+  ShieldCheck,
   UserCircle,
   X,
 } from 'lucide-react';
@@ -26,6 +26,7 @@ interface MenuItem {
   href?: string;
   icon: React.ReactNode;
   children?: SubMenuItem[];
+  adminOnly?: boolean;
 }
 
 const MENU_ITEMS: MenuItem[] = [
@@ -38,7 +39,7 @@ const MENU_ITEMS: MenuItem[] = [
     title: 'تحلیل تکنیکال',
     href: '/technical',
     icon: <CandlestickChart className="h-5 w-5" />,
-  },  
+  },
   {
     title: 'تحلیل بنیادی',
     icon: <PieChart className="h-5 w-5" />,
@@ -56,11 +57,59 @@ const MENU_ITEMS: MenuItem[] = [
     icon: <UserCircle className="h-5 w-5" />,
   },
   {
+    title: 'مدیریت کاربران',
+    href: '/admin/users',
+    icon: <ShieldCheck className="h-5 w-5" />,
+    adminOnly: true,
+  },
+  {
     title: 'تنظیمات',
     href: '/settings',
     icon: <Settings className="h-5 w-5" />,
   },
 ];
+
+function extractRoleFromStorage(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const rawUser = localStorage.getItem('user');
+  if (rawUser) {
+    try {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.role && typeof parsed.role === 'string') {
+        return parsed.role;
+      }
+    } catch {
+      // نادیده گرفتن JSON نامعتبر
+    }
+  }
+
+  const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
+  if (!token) return null;
+
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const jsonStr = decodeURIComponent(
+      atob(padded)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    const payload = JSON.parse(jsonStr) as Record<string, unknown>;
+
+    const roleClaim =
+      payload['role'] ||
+      payload['Role'] ||
+      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'];
+
+    return typeof roleClaim === 'string' ? roleClaim : null;
+  } catch {
+    return null;
+  }
+}
 
 interface RightSidebarProps {
   isMobileOpen: boolean;
@@ -69,11 +118,23 @@ interface RightSidebarProps {
 
 export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps) {
   const pathname = usePathname();
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // باز نگه داشتن منوی تحلیل بنیادی به صورت پیش‌فرض برای دسترسی سریع به زیرمنو
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
     'تحلیل بنیادی': true,
   });
+
+  useEffect(() => {
+    const syncRole = () => {
+      const role = extractRoleFromStorage();
+      setIsAdmin(typeof role === 'string' && role.toLowerCase() === 'admin');
+    };
+
+    syncRole();
+    window.addEventListener('storage', syncRole);
+    return () => window.removeEventListener('storage', syncRole);
+  }, [pathname]);
 
   const toggleSubMenu = (title: string) => {
     setOpenMenus((prev) => ({
@@ -86,6 +147,8 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
     if (!href) return false;
     return pathname === href || pathname.startsWith(`${href}/`);
   };
+
+  const visibleItems = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   return (
     <>
@@ -115,7 +178,7 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
 
         {/* لیست آیتم‌های اصلی منو */}
         <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
-          {MENU_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const hasChildren = Boolean(item.children?.length);
             const isOpen = openMenus[item.title];
             const active =
@@ -180,11 +243,25 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
                 onClick={onCloseMobile}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? 'bg-emerald-500/10 text-emerald-400 font-bold shadow-sm'
+                    ? item.adminOnly
+                      ? 'bg-rose-500/10 text-rose-400 font-bold shadow-sm'
+                      : 'bg-emerald-500/10 text-emerald-400 font-bold shadow-sm'
+                    : item.adminOnly
+                    ? 'text-rose-300/90 hover:bg-rose-500/10 hover:text-rose-300'
                     : 'text-slate-300 hover:bg-slate-800/50 hover:text-white'
                 }`}
               >
-                <span className={active ? 'text-emerald-400' : 'text-slate-400'}>
+                <span
+                  className={
+                    active
+                      ? item.adminOnly
+                        ? 'text-rose-400'
+                        : 'text-emerald-400'
+                      : item.adminOnly
+                      ? 'text-rose-400/80'
+                      : 'text-slate-400'
+                  }
+                >
                   {item.icon}
                 </span>
                 <span>{item.title}</span>

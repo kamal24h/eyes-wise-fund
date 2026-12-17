@@ -37,7 +37,10 @@ const ROLE_BADGES: Record<UserRole, { label: string; cls: string }> = {
 };
 
 function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') || localStorage.getItem('accessToken') : null;
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('token') || localStorage.getItem('accessToken')
+      : null;
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -61,7 +64,34 @@ export function AdminUsersManager() {
   const [newRole, setNewRole] = useState<UserRole>('User');
   const [creating, setCreating] = useState(false);
 
+  // مودال بازنشانی رمز عبور
+  const [resetTargetUser, setResetTargetUser] = useState<AdminUserItem | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+
   const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+
+  const closeResetModal = useCallback(() => {
+    setResetTargetUser(null);
+    setNewPassword('');
+    setConfirmPassword('');
+    setModalError(null);
+    setResetting(false);
+  }, []);
+
+  // بستن مودال با کلید Escape
+  useEffect(() => {
+    if (!resetTargetUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeResetModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [resetTargetUser, closeResetModal]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -177,6 +207,45 @@ export function AdminUsersManager() {
     }
   };
 
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTargetUser) return;
+
+    setModalError(null);
+    if (newPassword.length < 6) {
+      setModalError('رمز عبور جدید باید حداقل ۶ کاراکتر باشد.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setModalError('تکرار رمز عبور با رمز عبور جدید یکسان نیست.');
+      return;
+    }
+
+    setResetting(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      const res = await fetch(`${apiBase}/api/admin/users/${resetTargetUser.id}/reset-password`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ newPassword }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.message || 'خطا در بازنشانی رمز عبور');
+      }
+
+      const targetEmail = resetTargetUser.email;
+      closeResetModal();
+      setSuccessMsg(`رمز عبور کاربر ${targetEmail} با موفقیت بازنشانی شد.`);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'خطا در بازنشانی رمز عبور');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleDeleteUser = async (user: AdminUserItem) => {
     if (!window.confirm(`آیا از حذف کاربر «${user.email}» مطمئن هستید؟`)) return;
     setErrorMsg(null);
@@ -198,7 +267,10 @@ export function AdminUsersManager() {
   };
 
   return (
-    <div dir="rtl" className="space-y-5 bg-slate-50 p-4 sm:p-6 rounded-2xl border border-slate-200 text-slate-900">
+    <div
+      dir="rtl"
+      className="space-y-5 bg-slate-50 p-4 sm:p-6 rounded-2xl border border-slate-200 text-slate-900"
+    >
       {/* هدر صفحه */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
         <div>
@@ -231,11 +303,16 @@ export function AdminUsersManager() {
 
       {/* فرم ایجاد کاربر جدید */}
       {showCreateForm && (
-        <form onSubmit={handleCreateUser} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 space-y-4">
+        <form
+          onSubmit={handleCreateUser}
+          className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 space-y-4"
+        >
           <h2 className="text-base font-bold text-slate-800">افزودن کاربر جدید توسط ادمین</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">نام و نام خانوادگی</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                نام و نام خانوادگی
+              </label>
               <input
                 type="text"
                 required
@@ -362,7 +439,9 @@ export function AdminUsersManager() {
                       <td className="py-3 px-4 font-semibold text-slate-900">{u.fullName}</td>
                       <td className="py-3 px-4 text-slate-600 font-mono text-xs">{u.email}</td>
                       <td className="py-3 px-4 text-center">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full border text-xs font-bold ${badge.cls}`}>
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full border text-xs font-bold ${badge.cls}`}
+                        >
                           {badge.label}
                         </span>
                       </td>
@@ -391,13 +470,27 @@ export function AdminUsersManager() {
                         </button>
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteUser(u)}
-                          className="px-2.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
-                        >
-                          حذف
-                        </button>
+                        <div className="inline-flex items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTargetUser(u);
+                              setNewPassword('');
+                              setConfirmPassword('');
+                              setModalError(null);
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer"
+                          >
+                            تغییر رمز
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            className="px-2.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
+                          >
+                            حذف
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -407,6 +500,101 @@ export function AdminUsersManager() {
           </table>
         </div>
       </div>
+
+      {/* مودال بازنشانی رمز عبور */}
+      {resetTargetUser && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-password-modal-title"
+          onClick={closeResetModal}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2
+                  id="reset-password-modal-title"
+                  className="text-base font-extrabold text-slate-900"
+                >
+                  بازنشانی رمز عبور کاربر
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {resetTargetUser.fullName} ({resetTargetUser.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeResetModal}
+                aria-label="بستن مودال"
+                className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleResetPasswordSubmit} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  رمز عبور جدید
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoFocus
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="حداقل ۶ کاراکتر"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  تکرار رمز عبور جدید
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="تکرار رمز عبور جدید"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={closeResetModal}
+                  disabled={resetting}
+                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetting}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {resetting ? 'در حال ثبت...' : 'ذخیره رمز جدید'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
-}
+} 
