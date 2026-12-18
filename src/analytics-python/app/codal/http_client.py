@@ -63,14 +63,19 @@ def parse_search(raw: bytes):
 
 
 def retry_after(value, default):
-    if value and value.isdigit():
-        return max(1, int(value))
     if value:
+        v = str(value).strip()
+        if v.isdigit():
+            return max(1, int(v))
         try:
-            return max(1, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+            return max(1, math.ceil(parsedate_to_datetime(v).timestamp() - time.time()))
         except (ValueError, TypeError, OverflowError):
             pass
     return default
+
+
+def _is_codal_host(host: str | None) -> bool:
+    return bool(host) and host.endswith('.codal.ir')
 
 
 class CodalHttpClient:
@@ -78,8 +83,11 @@ class CodalHttpClient:
         self.min_interval = min_interval
         self._lock = asyncio.Lock()
         self._next = self._blocked_until = 0.0
-        self._client = httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), trust_env=False,
-                                         headers={'Accept-Language': 'fa-IR,fa;q=0.9'})
+        self._client = httpx.AsyncClient(
+            timeout=httpx.Timeout(30, connect=10),
+            trust_env=False,
+            headers={'Accept-Language': 'fa-IR,fa;q=0.9'},
+        )
 
     def is_blocked(self):
         left = max(0, math.ceil(self._blocked_until - time.monotonic()))
@@ -92,15 +100,18 @@ class CodalHttpClient:
         return await self._send(url, params, True)
 
     async def _send(self, url, params, html):
-        headers = {'Referer': WWW_BASE + '/', 'Accept': 'text/html' if html else 'application/json, application/xml;q=0.8'}
+        headers = {
+            'Referer': WWW_BASE + '/',
+            'Accept': 'text/html' if html else 'application/json, application/xml;q=0.8',
+        }
         target = httpx.URL(url).copy_merge_params({k: v for k, v in (params or {}).items() if v is not None})
         async with self._lock:
             blocked, left = self.is_blocked()
             if blocked:
                 raise CodalRateLimitError(left)
             for attempt in range(5):
-                if target.scheme != 'https' or target.host not in ('www.codal.ir', 'codal.ir', 'search.codal.ir'):
-                    raise ValueError('Unexpected Codal host')
+                if target.scheme != 'https' or not _is_codal_host(target.host):
+                    raise ValueError(f'Unexpected Codal host: {target.host}')
                 await asyncio.sleep(max(0, self._next - time.monotonic()))
                 delay = self.min_interval
                 try:
@@ -119,6 +130,7 @@ class CodalHttpClient:
                     return resp.content.decode('utf-8-sig') if html else parse_search(resp.content)
                 except CodalRateLimitError as exc:
                     self._blocked_until = time.monotonic() + exc.wait_seconds
+                    delay = max(delay, exc.wait_seconds)
                     raise
                 except httpx.TransportError:
                     if attempt >= 2:

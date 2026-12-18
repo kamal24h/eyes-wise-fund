@@ -18,7 +18,12 @@ def key(text):
 
 
 FIELDS = {key(alias): name for name, aliases in ACCOUNT_ALIASES.items() for alias in aliases}
-FIELDS.update({key(s): 'eps' for s in ('سود (زیان) پایه هر سهم (ریال)', 'سود (زیان) خالص هر سهم (ریال)', 'سود (زیان) خالص هر سهم', 'سود (زیان) هر سهم (ریال)')})
+FIELDS.update({key(s): 'eps' for s in (
+    'سود (زیان) پایه هر سهم (ریال)',
+    'سود (زیان) خالص هر سهم (ریال)',
+    'سود (زیان) خالص هر سهم',
+    'سود (زیان) هر سهم (ریال)',
+)})
 FIELDS[key('جمع کل دارایی ها')] = 'total_assets'
 FIELDS[key('جمع کل بدهی ها')] = 'total_liabilities'
 
@@ -30,10 +35,6 @@ def amount(raw):
     if not re.fullmatch(r'[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?', s):
         return None
     return Decimal(s.replace(',', ''))
-
-
-def parse_amount(raw):
-    return amount(raw) or Decimal(0)
 
 
 def split_codal_url(relative_url):
@@ -55,7 +56,10 @@ def extract_datasource(html):
 def column(cell):
     seq = cell.get('columnSequence')
     if seq is not None:
-        return int(seq)
+        try:
+            return int(seq)
+        except (TypeError, ValueError):
+            pass
     letters = re.match('[A-Z]+', str(cell.get('address', '')).upper())
     n = 0
     for char in letters[0] if letters else '':
@@ -69,7 +73,9 @@ def parse_sheet_metrics(ds, target_metrics):
         for table in sheet.get('tables') or []:
             rows, notes, dates = {}, set(), {}
             for c in table.get('cells') or []:
-                if not isinstance(c, dict) or str(c.get('isVisible')).lower() in ('false', '0'):
+                if not isinstance(c, dict):
+                    continue
+                if str(c.get('isVisible', True)).lower() in ('false', '0'):
                     continue
                 col = column(c)
                 text = normalize_text(c.get('value'))
@@ -79,9 +85,10 @@ def parse_sheet_metrics(ds, target_metrics):
                 if 'یادداشت' in text:
                     notes.add(col)
                 match = re.search(r'1[34]\d\d/\d\d/\d\d', text)
-                if match and (str(c.get('cellGroupName')).lower() == 'header' or not key(text) in FIELDS):
+                if match and (str(c.get('cellGroupName')).lower() == 'header' or key(text) not in FIELDS):
                     dates.setdefault(col, set()).add(match[0])
                 rows.setdefault(row, {})[col] = c
+
             for cells in rows.values():
                 for label, cell in sorted(cells.items()):
                     field = FIELDS.get(key(cell.get('value')))
@@ -100,4 +107,6 @@ def parse_sheet_metrics(ds, target_metrics):
                     first = cols[0]
                     if first != label + 1 and label + 1 not in notes and first not in dates:
                         continue
-                    target_metrics[field] = amount(cells[first].get('value'))
+                    val = amount(cells[first].get('value'))
+                    if val is not None:
+                        target_metrics[field] = val
