@@ -1,116 +1,131 @@
-# src/analytics-python/app/codal/http_client.py
 import asyncio
 import json
 import math
-import random
 import time
-from typing import Any
+from email.utils import parsedate_to_datetime
 
 import httpx
-from curl_cffi.const import CurlOpt
-from httpx_curl_cffi import AsyncCurlTransport
+from lxml import etree
 
-SEARCH_BASE = "https://search.codal.ir/api/search"
-WWW_BASE = "https://www.codal.ir"
-
-BASE_HEADERS = {
-    "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
-    "sec-fetch-dest": "empty",
-    "sec-fetch-mode": "cors",
-    "priority": "u=1, i",
-}
-
-PAGE_HEADERS = {
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "sec-fetch-dest": "document",
-    "sec-fetch-mode": "navigate",
-    "sec-fetch-site": "none",
-    "sec-fetch-user": "?1",
-    "upgrade-insecure-requests": "1",
-}
-
-
-class _CodalTransport(AsyncCurlTransport):
-    def _create_request_params(self, req: httpx.Request) -> dict[str, Any]:
-        accept = req.headers.get("accept")
-        p = super()._create_request_params(req)
-        extra = [(b"cache-control", None)]
-        if req.headers.get("sec-fetch-mode") != "navigate":
-            extra += [(b"upgrade-insecure-requests", None), (b"sec-fetch-user", None)]
-        p["headers"] = [*p["headers"], *extra, *([(b"accept", b"*/*")] if accept == "*/*" else [])]
-        return p
+SEARCH_BASE = 'https://search.codal.ir/api/search'
+WWW_BASE = 'https://codal.ir'
 
 
 class CodalRateLimitError(Exception):
-    def __init__(self, wait_seconds: int):
-        super().__init__(f"Codal rate limited. Wait {wait_seconds} seconds.")
+    def __init__(self, wait_seconds):
         self.wait_seconds = wait_seconds
+        super().__init__(f'Codal cooldown: {wait_seconds}s')
+
+
+def boolean(value):
+    if value is None or value == '':
+        return False
+    flag = str(value).strip().lower()
+    if flag not in ('true', 'false', '1', '0'):
+        raise ValueError('Invalid Codal boolean')
+    return flag in ('true', '1')
+
+
+def parse_search(raw: bytes):
+    if raw.decode('utf-8-sig', errors='replace').lstrip().startswith('<'):
+        root = etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True))
+        if root.getroottree().docinfo.doctype or etree.QName(root).localname != 'SearchReportListDto':
+            raise ValueError('Unexpected Codal XML/HTML')
+
+        def unpack(node):
+            if len(node) == 0:
+                return (node.text or '').strip()
+            return {etree.QName(c).localname: unpack(c) for c in node if isinstance(c.tag, str)}
+
+        data = {etree.QName(c).localname: unpack(c) for c in root if isinstance(c.tag, str)}
+        letters = root.find('{*}Letters')
+        if letters is not None:
+            data['Letters'] = [unpack(n) for n in letters.findall('{*}CodalLetterHeaderDto')]
+    else:
+        data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError('Expected search response')
+    if boolean(data.get('IsAttacker')):
+        raise CodalRateLimitError(120)
+    if not isinstance(data.get('Letters'), list):
+        raise ValueError('Missing Letters')
+    for key in ('Page', 'Total'):
+        if key in data:
+            data[key] = int(data[key])
+    for item in data['Letters']:
+        if not isinstance(item, dict):
+            raise ValueError('Invalid letter')
+        for key in ('HasHtml', 'HasAttachment', 'HasXbrl', 'IsEstimate'):
+            if key in item:
+                item[key] = boolean(item[key])
+    data['IsAttacker'] = False
+    return data
+
+
+def retry_after(value, default):
+    if value and value.isdigit():
+        return max(1, int(value))
+    if value:
+        try:
+            return max(1, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return default
 
 
 class CodalHttpClient:
-    def __init__(self, min_interval: float = 2.2):
+    def __init__(self, min_interval=2.2):
         self.min_interval = min_interval
         self._lock = asyncio.Lock()
-        self._last_request_ts = 0.0
-        self._blocked_until = 0.0
-        self._client = httpx.AsyncClient(
-            transport=_CodalTransport(
-                impersonate="chrome",
-                default_headers=True,
-                curl_options={CurlOpt.NOPROXY: "*"},
-                max_connections=4,
-            ),
-            headers=BASE_HEADERS,
-            timeout=httpx.Timeout(15.0, connect=5.0),
-            follow_redirects=False,
-            trust_env=False,
-        )
+        self._next = self._blocked_until = 0.0
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), trust_env=False,
+                                         headers={'Accept-Language': 'fa-IR,fa;q=0.9'})
 
-    def is_blocked(self) -> tuple[bool, int]:
-        left = self._blocked_until - time.monotonic()
-        return (left > 0, math.ceil(left) if left > 0 else 0)
+    def is_blocked(self):
+        left = max(0, math.ceil(self._blocked_until - time.monotonic()))
+        return left > 0, left
 
-    async def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
-        headers = {
-            "Referer": f"{WWW_BASE}/",
-            "Origin": WWW_BASE,
-            "Accept": "application/json, text/plain, */*",
-            "sec-fetch-site": "same-site",
-        }
-        raw = await self._send(url, params or {}, headers, is_html=False)
-        return json.loads(raw)
+    async def get_json(self, url, params=None):
+        return await self._send(url, params, False)
 
-    async def get_html(self, url: str, params: dict[str, Any] | None = None) -> str:
-        raw = await self._send(url, params or {}, dict(PAGE_HEADERS), is_html=True)
-        return raw.decode("utf-8", errors="replace")
+    async def get_html(self, url, params=None):
+        return await self._send(url, params, True)
 
-    async def _send(self, url: str, params: dict[str, Any], headers: dict[str, str], is_html: bool) -> bytes:
-        clean_params = {k: v for k, v in params.items() if v is not None}
-
+    async def _send(self, url, params, html):
+        headers = {'Referer': WWW_BASE + '/', 'Accept': 'text/html' if html else 'application/json, application/xml;q=0.8'}
+        target = httpx.URL(url).copy_merge_params({k: v for k, v in (params or {}).items() if v is not None})
         async with self._lock:
-            now = time.monotonic()
-            if (left := self._blocked_until - now) > 0:
-                raise CodalRateLimitError(math.ceil(left))
-
-            wait = self._last_request_ts + self.min_interval + random.uniform(0.15, 0.5) - now
-            if wait > 0:
-                await asyncio.sleep(wait)
-
-            try:
-                async with self._client.stream("GET", url, params=clean_params, headers=headers) as resp:
-                    if resp.status_code == 429:
-                        self._blocked_until = time.monotonic() + 90
-                        raise CodalRateLimitError(90)
-
-                    content = await resp.aread()
-                    if is_html and b"Captcha.aspx/GetCaptchaImage" in content:
-                        self._blocked_until = time.monotonic() + 120
-                        raise CodalRateLimitError(120)
-
+            blocked, left = self.is_blocked()
+            if blocked:
+                raise CodalRateLimitError(left)
+            for attempt in range(5):
+                if target.scheme != 'https' or target.host not in ('www.codal.ir', 'codal.ir', 'search.codal.ir'):
+                    raise ValueError('Unexpected Codal host')
+                await asyncio.sleep(max(0, self._next - time.monotonic()))
+                delay = self.min_interval
+                try:
+                    resp = await self._client.get(target, headers=headers)
+                    if resp.is_redirect and resp.next_request and attempt < 4:
+                        target = resp.next_request.url
+                        continue
+                    if resp.status_code == 429 or b'Captcha.aspx/GetCaptchaImage' in resp.content:
+                        raise CodalRateLimitError(retry_after(resp.headers.get('Retry-After'), 120))
+                    if resp.status_code in (502, 503, 504) and attempt < 2:
+                        delay = max(delay, retry_after(resp.headers.get('Retry-After'), 3 * 2**attempt))
+                        if delay > 30:
+                            raise CodalRateLimitError(delay)
+                        continue
                     resp.raise_for_status()
-                    return content
-            finally:
-                self._last_request_ts = time.monotonic()
+                    return resp.content.decode('utf-8-sig') if html else parse_search(resp.content)
+                except CodalRateLimitError as exc:
+                    self._blocked_until = time.monotonic() + exc.wait_seconds
+                    raise
+                except httpx.TransportError:
+                    if attempt >= 2:
+                        raise
+                    delay = max(delay, 3 * 2**attempt)
+                finally:
+                    self._next = time.monotonic() + delay
 
     async def close(self):
         await self._client.aclose()

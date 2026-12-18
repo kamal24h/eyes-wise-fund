@@ -1,4 +1,4 @@
-import { SymbolFundamentalView, SymbolFundamentalData } from '@/components/fundamental/SymbolFundamentalView';
+import { SymbolFundamentalView, type SymbolFundamentalData } from './report-view';
 
 export const dynamic = 'force-dynamic';
 

@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { Metadata } from 'next';
 import { MarketOverviewClient } from '@/components/market/MarketOverviewClient';
 import { MarketTick, SymbolInfo } from '@/types/market';
@@ -50,6 +51,7 @@ async function fetchInitialMarketData(): Promise<{
 }
 
 export default async function MarketPage() {
+  await connection();
   const { symbols, ticks } = await fetchInitialMarketData();
 
   return (

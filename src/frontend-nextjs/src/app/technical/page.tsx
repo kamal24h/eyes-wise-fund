@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { Metadata } from 'next';
 import { TechnicalOverviewClient } from '@/components/technical/TechnicalOverviewClient';
 import { MarketTick, SymbolInfo } from '@/types/market';
@@ -48,6 +49,7 @@ async function fetchTechnicalSymbolsData(): Promise<{
 }
 
 export default async function TechnicalAnalysisPage() {
+  await connection();
   const { symbols, ticks } = await fetchTechnicalSymbolsData();
 
   return (

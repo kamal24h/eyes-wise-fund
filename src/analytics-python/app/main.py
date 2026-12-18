@@ -148,7 +148,8 @@ class AnalyticsOrchestrator:
         await asyncio.sleep(45)
         while True:
             if not is_tehran_market_hours():
-                await self.run_codal_sync()
+                if os.getenv('CODAL_ENABLE_BULK', '').lower() == 'true':
+                    await self.run_codal_sync()
             else:
                 logger.info("بازار باز است؛ همگام‌سازی سنگین کدال به پس از پایان معاملات موکول شد.")
             await asyncio.sleep(6 * 3600)
@@ -193,12 +194,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="EyesWiseFund Analytics & Data Ingestion Engine",    
+    title="EyesWiseFund Analytics & Data Ingestion Engine",
     version="2.1.0",
     lifespan=lifespan,
-    root_path="/analytics",
-    docs_url="/docs",
-    openapi_url="/openapi.json",
 )
 
 app.include_router(fundamentals_router)
@@ -231,5 +229,7 @@ async def trigger_codal_sync(background_tasks: BackgroundTasks, limit: Optional[
     if service_state["codal_sync_in_progress"]:
         raise HTTPException(status_code=409, detail="یک عملیات همگام‌سازی کدال در حال اجرا است.")
 
+    if limit != 1 and os.getenv('CODAL_ENABLE_BULK', '').lower() != 'true':
+        return {"message": "دریافت گروهی کدال غیرفعال است."}
     background_tasks.add_task(orchestrator.run_codal_sync, limit)
     return {"message": "دریافت گزارشات مالی از کدال در پس‌زمینه آغاز شد."}
