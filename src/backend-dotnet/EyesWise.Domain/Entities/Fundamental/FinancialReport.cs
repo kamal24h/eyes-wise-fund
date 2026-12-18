@@ -23,4 +23,9 @@ public class FinancialReport
     public decimal TotalAssets { get; set; }        // جمع دارایی‌ها
     public decimal TotalLiabilities { get; set; }   // جمع بدهی‌ها
     public decimal ShareholdersEquity { get; set; } // جمع حقوق مالکانه
+
+    public decimal? AdminSellingCost { get; set; }
+    public decimal? FinancialCost { get; set; }
+    public decimal? Tax { get; set; }
+    public decimal? RetainedEarnings { get; set; }
 }

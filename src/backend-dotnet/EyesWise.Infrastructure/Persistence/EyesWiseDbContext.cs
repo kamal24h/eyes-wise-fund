@@ -70,6 +70,10 @@ public class EyesWiseDbContext : DbContext
             entity.Property(x => x.TotalAssets).HasColumnType("decimal(20,0)");
             entity.Property(x => x.TotalLiabilities).HasColumnType("decimal(20,0)");
             entity.Property(x => x.ShareholdersEquity).HasColumnType("decimal(20,0)");
+            entity.Property(x => x.AdminSellingCost).HasColumnType("decimal(20,0)");
+            entity.Property(x => x.FinancialCost).HasColumnType("decimal(20,0)");
+            entity.Property(x => x.Tax).HasColumnType("decimal(20,0)");
+            entity.Property(x => x.RetainedEarnings).HasColumnType("decimal(20,0)");
 
             entity.HasOne(x => x.Symbol)
                 .WithMany()

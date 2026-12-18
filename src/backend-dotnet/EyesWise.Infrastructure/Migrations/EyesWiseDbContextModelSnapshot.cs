@@ -172,6 +172,9 @@ namespace EyesWise.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal?>("AdminSellingCost")
+                        .HasColumnType("decimal(20,0)");
+
                     b.Property<string>("CodalTracingNo")
                         .HasMaxLength(32)
                         .IsUnicode(false)
@@ -179,6 +182,9 @@ namespace EyesWise.Infrastructure.Migrations
 
                     b.Property<decimal>("Eps")
                         .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal?>("FinancialCost")
+                        .HasColumnType("decimal(20,0)");
 
                     b.Property<int>("FiscalYear")
                         .HasColumnType("int");
@@ -201,6 +207,9 @@ namespace EyesWise.Infrastructure.Migrations
                     b.Property<DateOnly>("PublishDate")
                         .HasColumnType("date");
 
+                    b.Property<decimal?>("RetainedEarnings")
+                        .HasColumnType("decimal(20,0)");
+
                     b.Property<decimal>("Revenue")
                         .HasColumnType("decimal(20,0)");
 
@@ -209,6 +218,9 @@ namespace EyesWise.Infrastructure.Migrations
 
                     b.Property<int>("SymbolId")
                         .HasColumnType("int");
+
+                    b.Property<decimal?>("Tax")
+                        .HasColumnType("decimal(20,0)");
 
                     b.Property<decimal>("TotalAssets")
                         .HasColumnType("decimal(20,0)");
