@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 import os
 import re
 from contextlib import closing
@@ -15,7 +16,10 @@ ALLOWED_PERIODS = (3, 6, 9, 12)
 COLUMNS = ('Revenue', 'GrossProfit', 'OperatingProfit', 'NetProfit', 'Eps', 'TotalAssets',
            'TotalLiabilities', 'ShareholdersEquity', 'AdminSellingCost', 'FinancialCost', 'Tax', 'RetainedEarnings')
 FIELDS = tuple(re.sub(r'(?<!^)([A-Z])', r'_\1', col).lower() for col in COLUMNS)
-BALANCE_TOLERANCE = 1000  # تلورانس توازن ترازنامه (به واحد همان اعداد)
+BALANCE_TOLERANCE = 1000 # تلورانس توازن ترازنامه (به واحد همان اعداد)
+
+# الگوی «شرکت تابعه» در انتهای Title: پرانتز حاوی کلمه‌ی «شرکت» یا «صندوق» یا «موسسه» در انتها
+_SUBSIDIARY_TITLE_RE = re.compile(r'\s*\((?:شرکت|صندوق|موسسه|مؤسسه)[^()]*\)\s*$')
 
 
 def publication(letter):
@@ -38,6 +42,15 @@ def _as_date(value):
     if isinstance(value, date):
         return value
     return None
+
+
+def is_subsidiary_letter(letter: dict) -> bool:
+    """
+    آیا این اطلاعیه مربوط به یک شرکت تابعه است (نه خودِ ناشر اصلی)?
+    در کدال، گزارش‌های شرکت‌های تابعه در Title به شکل «... (شرکت ...)» می‌آیند.
+    """
+    title = normalize_text(letter.get('Title'))
+    return bool(_SUBSIDIARY_TITLE_RE.search(title))
 
 
 class CodalSyncService:
@@ -107,36 +120,85 @@ class CodalSyncService:
                      NotAudited='true', Consolidatable='true', NotConsolidatable='true', search='true')
         seen, periods = set(), set()
         processed = 0
-        for page in range(1, 6):
-            result = await self.http.get_json(f'{SEARCH_BASE}/v2/q', dict(query, PageNumber=page))
+        page = 1
+        total_pages = None
+
+        while page <= 5:
+            params = dict(query, PageNumber=page)
+            logger.info('Codal search: GET %s/v2/q params=%s', SEARCH_BASE, params)
+            result = await self.http.get_json(f'{SEARCH_BASE}/v2/q', params)
             letters = result['Letters']
+            total_items = result.get('Total') or 0
+            current_page = result.get('Page') or 1
+            page_size = 20  # کدال به‌طور پیش‌فرض ۲۰ آیتم در هر صفحه برمی‌گرداند
+            total_pages = max(1, math.ceil(total_items / page_size)) if total_items else current_page
+
+            logger.info(
+                'Codal search result: ticker=%s page=%d/%d items_on_page=%d total_items=%d',
+                ticker, page, total_pages, len(letters), total_items,
+            )
+
             before = len(seen)
-            for letter in sorted(letters, key=lambda x: normalize_text(x.get('PublishDateTime')), reverse=True):
+            for letter in sorted(
+                letters,
+                key=lambda x: normalize_text(x.get('PublishDateTime')),
+                reverse=True,
+            ):
                 trace = normalize_text(letter.get('TracingNo'))
                 url = letter.get('Url') or ''
-                if not trace.isdecimal() or trace in seen or normalize_text(letter.get('Symbol')) != ticker:
+                title = normalize_text(letter.get('Title'))
+
+                if not trace.isdecimal():
                     continue
+                if trace in seen:
+                    continue
+                if normalize_text(letter.get('Symbol')) != ticker:
+                    continue
+
                 seen.add(trace)
-                # ⚠️ LetterCode='ن-10' فقط صورت‌های مالی اصلی. اگر تلفیقی هم می‌خواهید این خط را تغییر دهید.
-                if normalize_text(letter.get('LetterCode')) != 'ن-10' or not url or not boolean(letter.get('HasHtml')):
+
+                # فیلتر ۱: نوع اطلاعیه باید «ن-۱۰» (صورت‌های مالی) باشد
+                letter_code = normalize_text(letter.get('LetterCode'))
+                if letter_code != 'ن-10':
+                    logger.debug('Skip letter %s: LetterCode=%r (not ن-۱۰)', trace, letter_code)
                     continue
+
+                # فیلتر ۲: گزارش‌های شرکت‌های تابعه را رد کن
+                if is_subsidiary_letter(letter):
+                    logger.info('Skip letter %s: subsidiary company — title=%r', trace, title)
+                    continue
+
+                if not url:
+                    continue
+
+                # فیلتر ۳: باید HTML داشته باشد (یا لینک Decision.aspx معتبر باشد)
+                has_html = boolean(letter.get('HasHtml')) if 'HasHtml' in letter else True
+                if not has_html:
+                    logger.debug('Skip letter %s: HasHtml=false', trace)
+                    continue
+
                 published = publication(letter)
                 if not published:
+                    logger.warning('Skip letter %s: cannot parse PublishDateTime=%r', trace, letter.get('PublishDateTime'))
                     continue
+
                 if await asyncio.to_thread(self._is_tracing_no_exists, trace):
+                    logger.info('Letter %s already exists in DB; counting toward limit (%d/%d)', trace, processed + 1, limit)
                     processed += 1
                 else:
+                    logger.info('Fetching letter %s: title=%r url=%s', trace, title, url)
                     try:
-                        report = await self._extract(url, letter)
+                        report = await self._extract(url, letter, trace)
                     except (TypeError, ValueError, KeyError) as exc:
                         logger.warning('Invalid statement %s: %s: %s', trace, type(exc).__name__, exc)
                         continue
                     if not report:
-                        logger.warning('Incomplete statement %s', trace)
+                        logger.warning('Incomplete statement %s (ticker=%s)', trace, ticker)
                         continue
                     year, months, audited, metrics = report
                     slot = (year, months, audited)
                     if slot in periods:
+                        logger.info('Skip letter %s: slot %s already seen in this sync', trace, slot)
                         continue
                     periods.add(slot)
                     await asyncio.to_thread(
@@ -144,13 +206,25 @@ class CodalSyncService:
                         period_months=months, is_audited=audited, tracing_no=trace,
                         publish_date=published, metrics=metrics,
                     )
+                    logger.info(
+                        'Saved letter %s: year=%d months=%d audited=%s for %s',
+                        trace, year, months, audited, ticker,
+                    )
                     processed += 1
-                if processed >= limit:
-                    return
-            if len(seen) == before or page >= (result.get('Page') or 1):
-                break
 
-    async def _extract(self, url, letter):
+                if processed >= limit:
+                    logger.info('Reached limit=%d for %s', limit, ticker)
+                    return
+
+            if len(seen) == before:
+                logger.info('No new letters on page %d for %s; stopping pagination.', page, ticker)
+                break
+            if total_pages is not None and page >= total_pages:
+                logger.info('Reached last page %d/%d for %s.', page, total_pages, ticker)
+                break
+            page += 1
+
+    async def _extract(self, url, letter, trace=''):
         path, params = split_codal_url(url)
         params = {k: v for k, v in params.items() if k.lower() != 'sheetid'}
         title = normalize_text(letter.get('Title'))
@@ -160,37 +234,61 @@ class CodalSyncService:
         metrics = dict.fromkeys(FIELDS)
         year = months = audited = None
         for sheet in ('1', '0'):
-            ds = extract_datasource(await self.http.get_html(path, dict(params, sheetId=sheet)))
+            sheet_params = dict(params, sheetId=sheet)
+            logger.info('Codal HTML: GET %s params=%s (trace=%s sheetId=%s)', path, sheet_params, trace, sheet)
+            html = await self.http.get_html(path, sheet_params)
+            logger.info('Codal HTML: got %d bytes for trace=%s sheetId=%s', len(html), trace, sheet)
+            ds = extract_datasource(html)
             if not ds:
+                logger.warning('No datasource found in HTML (trace=%s sheetId=%s)', trace, sheet)
                 return None
             if ds.get('symbol') and normalize_text(ds['symbol']) != normalize_text(letter['Symbol']):
+                logger.info(
+                    'Datasource symbol=%r mismatches letter symbol=%r (trace=%s)',
+                    ds.get('symbol'), letter.get('Symbol'), trace,
+                )
                 return None
             period = self._coerce_period_months(ds.get('period') or (duration and duration[1]))
             fiscal = self._extract_fiscal_year(normalize_text(ds.get('yearEndToDate')))
             if period and duration and period != int(duration[1]):
+                logger.info('Period mismatch: ds=%s title=%s (trace=%s)', period, duration[1], trace)
                 return None
             if sheet == '1':
                 year, months = fiscal, period
                 if not year or not months:
+                    logger.info('Missing year/months: year=%s months=%s (trace=%s)', year, months, trace)
                     return None
                 if ds.get('isAudited') is not None:
                     audited = boolean(ds['isAudited'])
                 elif 'حسابرسی' in title:
                     audited = 'حسابرسی شده' in title
                 else:
+                    logger.info('Missing audit status (trace=%s title=%r)', trace, title)
                     return None
             elif (period and period != months) or (fiscal and fiscal != year):
+                logger.info('Balance sheet period/year mismatch (trace=%s)', trace)
                 return None
             if end:
                 ds.setdefault('periodEndToDate', end[0])
             parse_sheet_metrics(ds, metrics)
+
         if any(metrics[k] is None for k in FIELDS[:8]):
+            missing = [k for k in FIELDS[:8] if metrics[k] is None]
+            logger.info('Missing required metrics %s (trace=%s)', missing, trace)
             return None
         # چک توازن ترازنامه با تلورانس نسبی
         assets = metrics['total_assets']
         if abs(assets - metrics['total_liabilities'] - metrics['shareholders_equity']) > max(BALANCE_TOLERANCE, abs(assets) * 0.001):
-            logger.debug('Balance mismatch for %s: assets=%s liab=%s eq=%s', letter.get('TracingNo'), assets, metrics['total_liabilities'], metrics['shareholders_equity'])
+            logger.info(
+                'Balance mismatch (trace=%s): assets=%s liab=%s eq=%s',
+                trace, assets, metrics['total_liabilities'], metrics['shareholders_equity'],
+            )
             return None
+
+        logger.info(
+            'Extracted (trace=%s): year=%d months=%d audited=%s revenue=%s net=%s',
+            trace, year, months, audited, metrics['revenue'], metrics['net_profit'],
+        )
         return year, months, audited, metrics
 
     @staticmethod
@@ -222,6 +320,8 @@ class CodalSyncService:
                     f'INSERT INTO {table} (SymbolId,FiscalYear,PeriodMonths,IsAudited,{",".join(columns)}) VALUES ({marks})',
                     keys + values,
                 )
+                logger.info('INSERT FinancialReports: symbol_id=%d year=%d months=%d audited=%s trace=%s',
+                            symbol_id, fiscal_year, period_months, is_audited, tracing_no)
             else:
                 old_date = _as_date(old[1])
                 old_trace = int(old[2]) if old[2] and str(old[2]).isdecimal() else 0
@@ -229,4 +329,8 @@ class CodalSyncService:
                 if old_date is None or (publish_date, new_trace) > (old_date, old_trace):
                     assignments = ','.join(f'{col}=?' for col in columns)
                     cursor.execute(f'UPDATE {table} SET {assignments} WHERE Id=?', values + (old[0],))
+                    logger.info('UPDATE FinancialReports: id=%d trace=%s (was %s)', old[0], tracing_no, old[2])
+                else:
+                    logger.info('SKIP update: existing is newer (trace=%s old=%s new_date=%s)',
+                                tracing_no, old[2], publish_date)
             conn.commit()

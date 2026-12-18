@@ -1,11 +1,15 @@
 import asyncio
 import json
+import logging
 import math
 import time
 from email.utils import parsedate_to_datetime
 
+# from curl_cffi.requests import AsyncSession
 import httpx
 from lxml import etree
+
+logger = logging.getLogger('CodalHttp')
 
 SEARCH_BASE = 'https://search.codal.ir/api/search'
 WWW_BASE = 'https://codal.ir'
@@ -78,13 +82,20 @@ def _is_codal_host(host: str | None) -> bool:
     return bool(host) and host.endswith('.codal.ir')
 
 
+# class CodalHttpClient:
+#     def __init__(self, min_interval=2.2):
+#         self._client = AsyncSession(
+#             impersonate="chrome",
+#             timeout=httpx.Timeout(30, connect=10),
+#         )
+
 class CodalHttpClient:
     def __init__(self, min_interval=2.2):
         self.min_interval = min_interval
         self._lock = asyncio.Lock()
         self._next = self._blocked_until = 0.0
         self._client = httpx.AsyncClient(
-            timeout=httpx.Timeout(30, connect=10),
+            timeout=httpx.Timeout(connect=15, read=60, write=30, pool=15),
             trust_env=False,
             headers={'Accept-Language': 'fa-IR,fa;q=0.9'},
         )
@@ -108,34 +119,52 @@ class CodalHttpClient:
         async with self._lock:
             blocked, left = self.is_blocked()
             if blocked:
+                logger.warning('Codal blocked: waiting %ds more; request %s skipped', left, target)
                 raise CodalRateLimitError(left)
             for attempt in range(5):
                 if target.scheme != 'https' or not _is_codal_host(target.host):
                     raise ValueError(f'Unexpected Codal host: {target.host}')
                 await asyncio.sleep(max(0, self._next - time.monotonic()))
                 delay = self.min_interval
+                logger.info('Codal HTTP request: GET %s (attempt %d)', target, attempt + 1)
                 try:
                     resp = await self._client.get(target, headers=headers)
+                    logger.info(
+                        'Codal HTTP response: status=%d content_type=%s content_length=%s for %s',
+                        resp.status_code, resp.headers.get('content-type'),
+                        len(resp.content), target,
+                    )
                     if resp.is_redirect and resp.next_request and attempt < 4:
+                        logger.info('Codal redirect: %s -> %s', target, resp.next_request.url)
                         target = resp.next_request.url
                         continue
                     if resp.status_code == 429 or b'Captcha.aspx/GetCaptchaImage' in resp.content:
-                        raise CodalRateLimitError(retry_after(resp.headers.get('Retry-After'), 120))
+                        wait = retry_after(resp.headers.get('Retry-After'), 120)
+                        logger.warning('Codal rate limit hit (status=%d), blocking for %ds', resp.status_code, wait)
+                        raise CodalRateLimitError(wait)
                     if resp.status_code in (502, 503, 504) and attempt < 2:
                         delay = max(delay, retry_after(resp.headers.get('Retry-After'), 3 * 2**attempt))
+                        logger.warning('Codal %d: retry in %ds', resp.status_code, delay)
                         if delay > 30:
                             raise CodalRateLimitError(delay)
                         continue
                     resp.raise_for_status()
-                    return resp.content.decode('utf-8-sig') if html else parse_search(resp.content)
+                    if html:
+                        return resp.content.decode('utf-8-sig')
+                    return parse_search(resp.content)
                 except CodalRateLimitError as exc:
                     self._blocked_until = time.monotonic() + exc.wait_seconds
                     delay = max(delay, exc.wait_seconds)
+                    logger.warning('CodalRateLimitError: blocking for %ds', exc.wait_seconds)
                     raise
-                except httpx.TransportError:
+                except httpx.TransportError as exc:
+                    logger.warning('Codal transport error (attempt %d): %s', attempt + 1, exc)
                     if attempt >= 2:
                         raise
                     delay = max(delay, 3 * 2**attempt)
+                except ValueError as exc:
+                    logger.error('Codal unexpected response: %s', exc)
+                    raise
                 finally:
                     self._next = time.monotonic() + delay
 

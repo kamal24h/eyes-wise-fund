@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from decimal import Decimal
 from html import unescape
@@ -6,6 +7,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 from app.codal.http_client import WWW_BASE
 from app.codal.normalizer import ACCOUNT_ALIASES, PERSIAN_DIGITS
+
+logger = logging.getLogger('CodalExtractor')
 
 
 def normalize_text(text):
@@ -50,6 +53,7 @@ def extract_datasource(html):
                 return ds
         except ValueError:
             continue
+    logger.warning('extract_datasource: no datasource found in HTML (len=%d)', len(html))
     return None
 
 
@@ -69,10 +73,20 @@ def column(cell):
 
 def parse_sheet_metrics(ds, target_metrics):
     end = normalize_text(ds.get('periodEndToDate') or ds.get('toDate'))[:10]
-    for sheet in ds.get('sheets') or []:
-        for table in sheet.get('tables') or []:
+    sheets = ds.get('sheets') or []
+    logger.debug(
+        'parse_sheet_metrics: end=%r sheets=%d target_fields=%d',
+        end, len(sheets), len(target_metrics),
+    )
+    for sheet in sheets:
+        sheet_name = sheet.get('name') or sheet.get('title') or '?'
+        tables = sheet.get('tables') or []
+        logger.debug('sheet %r: %d tables', sheet_name, len(tables))
+        for table in tables:
             rows, notes, dates = {}, set(), {}
-            for c in table.get('cells') or []:
+            cells = table.get('cells') or []
+            logger.debug('table: %d cells', len(cells))
+            for c in cells:
                 if not isinstance(c, dict):
                     continue
                 if str(c.get('isVisible', True)).lower() in ('false', '0'):
@@ -89,15 +103,21 @@ def parse_sheet_metrics(ds, target_metrics):
                     dates.setdefault(col, set()).add(match[0])
                 rows.setdefault(row, {})[col] = c
 
-            for cells in rows.values():
-                for label, cell in sorted(cells.items()):
-                    field = FIELDS.get(key(cell.get('value')))
-                    if not field or field not in target_metrics or target_metrics[field] is not None:
+            logger.debug('table parsed: %d rows, %d note columns, %d date columns', len(rows), len(notes), len(dates))
+
+            for cells_by_col in rows.values():
+                for label, cell in sorted(cells_by_col.items()):
+                    label_text = normalize_text(cell.get('value'))
+                    field = FIELDS.get(key(label_text))
+                    if not field:
                         continue
-                    cols = [i for i in sorted(cells) if i > label and i not in notes]
+                    if field not in target_metrics:
+                        continue
+                    if target_metrics[field] is not None:
+                        continue
+                    cols = [i for i in sorted(cells_by_col) if i > label and i not in notes]
                     if not cols:
                         continue
-                    # Standard Codal sheets: title, optional note, current, comparatives.
                     if dates and end:
                         current = [i for i in cols if end in dates.get(i, ())]
                         if current:
@@ -107,6 +127,11 @@ def parse_sheet_metrics(ds, target_metrics):
                     first = cols[0]
                     if first != label + 1 and label + 1 not in notes and first not in dates:
                         continue
-                    val = amount(cells[first].get('value'))
+                    raw_val = cells_by_col[first].get('value')
+                    val = amount(raw_val)
                     if val is not None:
                         target_metrics[field] = val
+                        logger.info('Extracted %s = %s from label=%r (col=%s raw=%r)',
+                                    field, val, label_text[:60], first, raw_val)
+                    else:
+                        logger.debug('Non-numeric value for %s (label=%r raw=%r)', field, label_text[:60], raw_val)

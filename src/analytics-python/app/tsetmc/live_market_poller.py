@@ -25,19 +25,25 @@ class TsetmcLiveMarketPoller:
         self.ins_to_isin = active_ins_to_isin
 
     async def _fetch_buyer_powers(self, client: httpx.AsyncClient) -> dict[str, float]:
+        logger.info("TSETMC request: GET %s", CLIENT_TYPE_ALL_URL)
         try:
             resp = await client.get(CLIENT_TYPE_ALL_URL)
+            logger.info(
+                "TSETMC response: status=%d length=%d bytes for %s",
+                resp.status_code, len(resp.content), CLIENT_TYPE_ALL_URL,
+            )
             resp.raise_for_status()
         except Exception as e:
-            logger.warning(f"دریافت ClientTypeAll ناموفق بود: {e}")
+            logger.warning("TSETMC ClientTypeAll failed: %s", e)
             return {}
 
+        rows = resp.json().get("clientTypeAllDto") or []
+        logger.info("TSETMC ClientTypeAll: %d rows", len(rows))
         buyer_powers: dict[str, float] = {}
-        for row in resp.json().get("clientTypeAllDto") or []:
+        for row in rows:
             ins_code = str(row.get("insCode") or "")
             b_vol, b_cnt = int(row.get("buy_I_Volume") or 0), int(row.get("buy_CountI") or 0)
             s_vol, s_cnt = int(row.get("sell_I_Volume") or 0), int(row.get("sell_CountI") or 0)
-
             if b_cnt > 0 and s_cnt > 0 and s_vol > 0:
                 avg_buy = b_vol / b_cnt
                 avg_sell = s_vol / s_cnt
@@ -47,43 +53,50 @@ class TsetmcLiveMarketPoller:
         return buyer_powers
 
     async def _fetch_marketwatch(self, client: httpx.AsyncClient) -> list[dict]:
+        logger.info("TSETMC request: GET %s", MARKET_WATCH_URL)
         try:
             resp = await client.get(MARKET_WATCH_URL)
+            logger.info(
+                "TSETMC response: status=%d length=%d bytes for market watch",
+                resp.status_code, len(resp.content),
+            )
             resp.raise_for_status()
-            return resp.json().get("marketwatch") or []
+            rows = resp.json().get("marketwatch") or []
+            logger.info("TSETMC MarketWatch: %d rows", len(rows))
+            return rows
         except Exception as e:
-            logger.warning(f"دریافت MarketWatch ناموفق بود: {e}")
+            logger.warning("TSETMC MarketWatch failed: %s", e)
             return []
 
     async def poll_once(self, client: httpx.AsyncClient):
-        # دو درخواست موازی، ولی مستقل: خطای یکی کل poll را از بین نمی‌برد
         buyer_powers, mw_rows = await asyncio.gather(
             self._fetch_buyer_powers(client),
             self._fetch_marketwatch(client),
         )
         if not mw_rows:
+            logger.info("TSETMC poll: no marketwatch rows; skipping publish")
             return
 
         now_ms = int(time.time() * 1000)
         pipe = self.redis.pipeline()
         updated_count = 0
+        skipped_unknown = 0
 
         for row in mw_rows:
             ins_code = str(row.get("insCode") or "")
             isin = self.ins_to_isin.get(ins_code)
             if not isin:
+                skipped_unknown += 1
                 continue
 
             last_price = float(row.get("pdv") or row.get("pDrCotVal") or 0)
             volume = int(row.get("qtj") or row.get("qTotTran5J") or 0)
             b_power = buyer_powers.get(ins_code, 1.0)
 
-            # الف) بسته‌بندی MarketTickDto برای pub/sub و استریم
             tick_bytes = msgpack.packb([isin, last_price, volume, b_power, now_ms], use_bin_type=True)
             pipe.publish("market:updates", tick_bytes)
             pipe.xadd("stream:market:ticks", {"payload": tick_bytes}, maxlen=100_000, approximate=True)
 
-            # ب) هش live با هر دو فرمت: فیلدهای تخت (برای REST API) + data (برای مصرف‌کننده باینری)
             pipe.hset(
                 f"symbol:live:{isin}",
                 mapping={
@@ -96,23 +109,21 @@ class TsetmcLiveMarketPoller:
                 },
             )
 
-            # ج) OrderBookDto
             limits = row.get("blDs") or []
             bids = sorted(
                 [
                     [int(l.get("zmd") or 0), int(l.get("qmd") or 0), float(l.get("pmd") or 0)]
                     for l in limits if float(l.get("pmd") or 0) > 0
                 ],
-                key=lambda x: -x[2],  # نزولی بر اساس قیمت
+                key=lambda x: -x[2],
             )[:5]
             asks = sorted(
                 [
                     [int(l.get("zmo") or 0), int(l.get("qmo") or 0), float(l.get("pmo") or 0)]
                     for l in limits if float(l.get("pmo") or 0) > 0
                 ],
-                key=lambda x: x[2],  # صعودی
+                key=lambda x: x[2],
             )[:5]
-            
 
             ob_bytes = msgpack.packb([isin, bids, asks], use_bin_type=True)
             pipe.hset(f"symbol:orderbook:{isin}", "data", ob_bytes)
@@ -121,7 +132,12 @@ class TsetmcLiveMarketPoller:
 
         if updated_count > 0:
             await pipe.execute()
-            logger.info(f"داده زنده {updated_count} نماد از TSETMC دریافت و در Redis منتشر شد.")
+            logger.info(
+                "TSETMC published %d symbols (skipped_unknown_ins=%d)",
+                updated_count, skipped_unknown,
+            )
+        else:
+            logger.info("TSETMC poll: no symbols matched; nothing published")
 
     async def run(self, interval_seconds: float = 4.0):
         async with httpx.AsyncClient(headers=HEADERS, timeout=15.0) as client:
@@ -129,5 +145,5 @@ class TsetmcLiveMarketPoller:
                 try:
                     await self.poll_once(client)
                 except Exception as e:
-                    logger.error(f"خطا در دریافت اطلاعات زنده از TSETMC: {e}")
+                    logger.error("TSETMC live poll error: %s", e)
                 await asyncio.sleep(interval_seconds)
