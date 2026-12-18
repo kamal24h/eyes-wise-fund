@@ -193,9 +193,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="EyesWiseFund Analytics & Data Ingestion Engine",
+    title="EyesWiseFund Analytics & Data Ingestion Engine",    
     version="2.1.0",
     lifespan=lifespan,
+    root_path="/analytics",
+    docs_url="/docs",
+    openapi_url="/openapi.json",
 )
 
 app.include_router(fundamentals_router)

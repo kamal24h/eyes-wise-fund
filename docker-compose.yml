@@ -73,7 +73,7 @@ services:
       Cors__AllowedOrigins: "${CORS_ALLOWED_ORIGINS}"
     ports:
       # API - تصحیح شده برای دسترسی محلی فقط (بهترین practice)
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -100,7 +100,7 @@ services:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
     ports:
       # Analytics - فقط دسترسی محلی برای امنیت بیشتر : 127.0.0.1:8000:8000
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       sqlserver:
         condition: service_healthy
