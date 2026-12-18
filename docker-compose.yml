@@ -99,8 +99,8 @@ services:
       SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=${DB_NAME};UID=sa;PWD=${MSSQL_SA_PASSWORD};TrustServerCertificate=yes;"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
     ports:
-      # Analytics - فقط دسترسی محلی برای امنیت بیشتر
-      - "127.0.0.1:8000:8000"
+      # Analytics - فقط دسترسی محلی برای امنیت بیشتر : 127.0.0.1:8000:8000
+      - "8000:8000"
     depends_on:
       sqlserver:
         condition: service_healthy

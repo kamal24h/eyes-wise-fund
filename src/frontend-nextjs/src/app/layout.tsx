@@ -6,7 +6,12 @@ import "./globals.css";
 const vazir = localFont({
   src: [
     {
-      path: "./fonts/Vazir-Regular.woff",
+      path: "./fonts/Vazir-Light.woff",
+      weight: "300",
+      style: "normal",
+    },
+    {
+      path: "./fonts/Vazir.woff",
       weight: "400",
       style: "normal",
     },
