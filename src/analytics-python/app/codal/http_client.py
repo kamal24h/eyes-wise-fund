@@ -2,10 +2,10 @@ import asyncio
 import json
 import logging
 import math
+import os
 import time
 from email.utils import parsedate_to_datetime
 
-# from curl_cffi.requests import AsyncSession
 import httpx
 from lxml import etree
 
@@ -13,6 +13,13 @@ logger = logging.getLogger('CodalHttp')
 
 SEARCH_BASE = 'https://search.codal.ir/api/search'
 WWW_BASE = 'https://codal.ir'
+
+# ⚠️ حیاتی: کدال به User-Agent پیش‌فرض python-httpx/... پاسخ نمی‌دهد (ReadTimeout)
+BROWSER_UA = (
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+    'AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/131.0.0.0 Safari/537.36'
+)
 
 
 class CodalRateLimitError(Exception):
@@ -82,22 +89,27 @@ def _is_codal_host(host: str | None) -> bool:
     return bool(host) and host.endswith('.codal.ir')
 
 
-# class CodalHttpClient:
-#     def __init__(self, min_interval=2.2):
-#         self._client = AsyncSession(
-#             impersonate="chrome",
-#             timeout=httpx.Timeout(30, connect=10),
-#         )
-
 class CodalHttpClient:
     def __init__(self, min_interval=2.2):
         self.min_interval = min_interval
         self._lock = asyncio.Lock()
         self._next = self._blocked_until = 0.0
+
+        proxy_url = os.getenv('CODAL_PROXY') or os.getenv('HTTPS_PROXY')
+        if proxy_url:
+            logger.info('CodalHttp using proxy: %s', proxy_url)
+
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(connect=15, read=60, write=30, pool=15),
             trust_env=False,
-            headers={'Accept-Language': 'fa-IR,fa;q=0.9'},
+            http2=False,
+            follow_redirects=False,
+            verify=True,
+            headers={
+                'User-Agent': BROWSER_UA,  # ⚠️ بدون این، کدال ReadTimeout می‌دهد
+                'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
+            },
+            proxy=proxy_url,
         )
 
     def is_blocked(self):
@@ -113,58 +125,89 @@ class CodalHttpClient:
     async def _send(self, url, params, html):
         headers = {
             'Referer': WWW_BASE + '/',
-            'Accept': 'text/html' if html else 'application/json, application/xml;q=0.8',
+            'Accept': '*/*',
         }
         target = httpx.URL(url).copy_merge_params({k: v for k, v in (params or {}).items() if v is not None})
+
         async with self._lock:
             blocked, left = self.is_blocked()
             if blocked:
                 logger.warning('Codal blocked: waiting %ds more; request %s skipped', left, target)
                 raise CodalRateLimitError(left)
+
             for attempt in range(5):
                 if target.scheme != 'https' or not _is_codal_host(target.host):
                     raise ValueError(f'Unexpected Codal host: {target.host}')
+
                 await asyncio.sleep(max(0, self._next - time.monotonic()))
                 delay = self.min_interval
+
                 logger.info('Codal HTTP request: GET %s (attempt %d)', target, attempt + 1)
+                t0 = time.monotonic()
                 try:
                     resp = await self._client.get(target, headers=headers)
+                    elapsed = time.monotonic() - t0
                     logger.info(
-                        'Codal HTTP response: status=%d content_type=%s content_length=%s for %s',
-                        resp.status_code, resp.headers.get('content-type'),
-                        len(resp.content), target,
+                        'Codal HTTP response: status=%d len=%d elapsed=%.2fs for %s',
+                        resp.status_code, len(resp.content), elapsed, target,
                     )
+
+                    # پاک کردن cookie پس از هر درخواست (جلوگیری از cookie سمی)
+                    self._client.cookies.clear()
+
                     if resp.is_redirect and resp.next_request and attempt < 4:
                         logger.info('Codal redirect: %s -> %s', target, resp.next_request.url)
                         target = resp.next_request.url
                         continue
+
                     if resp.status_code == 429 or b'Captcha.aspx/GetCaptchaImage' in resp.content:
                         wait = retry_after(resp.headers.get('Retry-After'), 120)
                         logger.warning('Codal rate limit hit (status=%d), blocking for %ds', resp.status_code, wait)
                         raise CodalRateLimitError(wait)
+
                     if resp.status_code in (502, 503, 504) and attempt < 2:
                         delay = max(delay, retry_after(resp.headers.get('Retry-After'), 3 * 2**attempt))
                         logger.warning('Codal %d: retry in %ds', resp.status_code, delay)
                         if delay > 30:
                             raise CodalRateLimitError(delay)
                         continue
+
                     resp.raise_for_status()
+
                     if html:
                         return resp.content.decode('utf-8-sig')
                     return parse_search(resp.content)
+
                 except CodalRateLimitError as exc:
                     self._blocked_until = time.monotonic() + exc.wait_seconds
                     delay = max(delay, exc.wait_seconds)
                     logger.warning('CodalRateLimitError: blocking for %ds', exc.wait_seconds)
                     raise
-                except httpx.TransportError as exc:
-                    logger.warning('Codal transport error (attempt %d): %s', attempt + 1, exc)
+
+                except httpx.TimeoutException as exc:
+                    elapsed = time.monotonic() - t0
+                    logger.warning(
+                        'Codal timeout (attempt %d) after %.2fs: %s: %s',
+                        attempt + 1, elapsed, type(exc).__name__, exc,
+                    )
                     if attempt >= 2:
                         raise
-                    delay = max(delay, 3 * 2**attempt)
+                    delay = max(delay, 5 * 2**attempt)
+
+                except httpx.TransportError as exc:
+                    elapsed = time.monotonic() - t0
+                    logger.warning(
+                        'Codal transport error (attempt %d) after %.2fs: %s: %s',
+                        attempt + 1, elapsed, type(exc).__name__, exc,
+                    )
+                    if attempt >= 2:
+                        raise
+                    delay = max(delay, 5 * 2**attempt)
+
                 except ValueError as exc:
                     logger.error('Codal unexpected response: %s', exc)
                     raise
+
                 finally:
                     self._next = time.monotonic() + delay
 
