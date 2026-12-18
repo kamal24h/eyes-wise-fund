@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Bell, Menu, TrendingUp, User } from 'lucide-react';
+import { AdminUsersNavLink } from '@/components/navigation/AdminUsersNavLink';
 
 interface TopNavbarProps {
   onToggleMobileMenu: () => void;
@@ -51,7 +52,7 @@ export function TopNavbar({ onToggleMobileMenu }: TopNavbarProps) {
 
         <Link href="/" className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-tr from-emerald-600 to-teal-400 shadow-md shadow-emerald-500/20">
-            <TrendingUp className="h-5 w-5 text-slate-950 stroke-[2.5]" />
+            <TrendingUp className="h-5 w-5 stroke-[2.5] text-slate-950" />
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-black tracking-tight text-white">
@@ -64,10 +65,13 @@ export function TopNavbar({ onToggleMobileMenu }: TopNavbarProps) {
         </Link>
       </div>
 
-      {/* سمت چپ: ساعت و تاریخ، اعلان‌ها و نشان کاربر */}
-      <div className="flex items-center gap-3 md:gap-5">
-        {/* ساعت و تاریخ زنده */}
-        <div className="hidden rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1 font-mono text-xs text-slate-300 sm:block">
+      {/* سمت چپ: لینک ادمین، ساعت و تاریخ، اعلان‌ها و نشان کاربر */}
+      <div className="flex items-center gap-3 md:gap-4">
+        <div className="hidden sm:block">
+          <AdminUsersNavLink />
+        </div>
+        {/* ساعت و تاریخ زنده */}  
+        <div className="hidden rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1 font-mono text-xs text-slate-300 md:block">
           {dateTimeStr || 'در حال بارگذاری...'}
         </div>
 
@@ -75,6 +79,7 @@ export function TopNavbar({ onToggleMobileMenu }: TopNavbarProps) {
         <button
           className="relative rounded-lg border border-slate-800 bg-slate-950/50 p-2 text-slate-400 transition-colors hover:border-slate-700 hover:text-white"
           title="اعلان‌ها و هشدارهای قیمتی"
+          aria-label="اعلان‌ها"
         >
           <Bell className="h-4 w-4" />
           <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-slate-900" />

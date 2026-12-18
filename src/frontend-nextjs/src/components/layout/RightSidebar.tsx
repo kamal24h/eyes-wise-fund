@@ -14,6 +14,7 @@ import {
   UserCircle,
   X,
 } from 'lucide-react';
+import { isAdminUser } from '@/lib/auth-role';
 
 interface SubMenuItem {
   title: string;
@@ -69,48 +70,6 @@ const MENU_ITEMS: MenuItem[] = [
   },
 ];
 
-function extractRoleFromStorage(): string | null {
-  if (typeof window === 'undefined') return null;
-
-  const rawUser = localStorage.getItem('user');
-  if (rawUser) {
-    try {
-      const parsed = JSON.parse(rawUser);
-      if (parsed?.role && typeof parsed.role === 'string') {
-        return parsed.role;
-      }
-    } catch {
-      // نادیده گرفتن JSON نامعتبر
-    }
-  }
-
-  const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
-  if (!token) return null;
-
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-    const jsonStr = decodeURIComponent(
-      atob(padded)
-        .split('')
-        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
-        .join('')
-    );
-    const payload = JSON.parse(jsonStr) as Record<string, unknown>;
-
-    const roleClaim =
-      payload['role'] ||
-      payload['Role'] ||
-      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'];
-
-    return typeof roleClaim === 'string' ? roleClaim : null;
-  } catch {
-    return null;
-  }
-}
-
 interface RightSidebarProps {
   isMobileOpen: boolean;
   onCloseMobile: () => void;
@@ -127,13 +86,16 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
 
   useEffect(() => {
     const syncRole = () => {
-      const role = extractRoleFromStorage();
-      setIsAdmin(typeof role === 'string' && role.toLowerCase() === 'admin');
+      setIsAdmin(isAdminUser());
     };
 
     syncRole();
     window.addEventListener('storage', syncRole);
-    return () => window.removeEventListener('storage', syncRole);
+    window.addEventListener('auth-changed', syncRole);
+    return () => {
+      window.removeEventListener('storage', syncRole);
+      window.removeEventListener('auth-changed', syncRole);
+    };
   }, [pathname]);
 
   const toggleSubMenu = (title: string) => {
@@ -171,6 +133,7 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
           <button
             onClick={onCloseMobile}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="بستن منو"
           >
             <X className="h-5 w-5" />
           </button>

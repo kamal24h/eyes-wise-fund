@@ -3,6 +3,16 @@ import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
 import { useMarketStore } from '@/store/useMarketStore';
 import { MarketTick, OrderBookLevel } from '@/types/market';
 
+function resolveHubUrl(): string {
+  if (process.env.NEXT_PUBLIC_HUB_URL) {
+    return process.env.NEXT_PUBLIC_HUB_URL;
+  }
+  if (typeof window !== 'undefined') {
+    return `${window.location.origin}/hubs/market`;
+  }
+  return 'http://localhost:5000/hubs/market';
+}
+
 class MarketSignalRService {
   private connection: signalR.HubConnection | null = null;
   private subscribedIsins = new Set<string>();
@@ -10,7 +20,7 @@ class MarketSignalRService {
   public async start(): Promise<void> {
     if (this.connection) return;
 
-    const hubUrl = process.env.NEXT_PUBLIC_HUB_URL || 'http://localhost:5000/hubs/market';
+    const hubUrl = resolveHubUrl();
 
     this.connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {

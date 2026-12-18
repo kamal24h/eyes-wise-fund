@@ -68,10 +68,15 @@ export function TechnicalOverviewClient({
     });
   }, [initialSymbols, search, selectedSector]);
 
-  const formatBillionToman = (rialValue: number) => {
+  // 1 میلیارد تومان = 10^10 ریال | 1 همت = 10^13 ریال
+  const formatMarketCapHemmat = (rialValue: number) => {
     if (!rialValue || rialValue <= 0) return '---';
+    const hemmat = rialValue / 10_000_000_000_000;
+    if (hemmat >= 1) {
+      return `${hemmat.toLocaleString('fa-IR', { maximumFractionDigits: 1 })} همت`;
+    }
     const billionToman = rialValue / 10_000_000_000;
-    return `${billionToman.toLocaleString('fa-IR', { maximumFractionDigits: 0 })} همت`;
+    return `${billionToman.toLocaleString('fa-IR', { maximumFractionDigits: 0 })} م.ت`;
   };
 
   return (
@@ -185,7 +190,7 @@ export function TechnicalOverviewClient({
                     </td>
 
                     <td className="px-4 py-3.5 font-mono text-slate-300">
-                      {formatBillionToman(marketCap)}
+                      {formatMarketCapHemmat(marketCap)}
                     </td>
 
                     <td className="px-4 py-3.5 text-center">

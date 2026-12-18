@@ -13,11 +13,13 @@ import {
 import { useMarketStore } from '@/store/useMarketStore';
 import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { SymbolInfo } from '@/types/market';
+import { notifyAuthChanged } from '@/lib/auth-role';
 
 interface UserProfile {
   id: number;
   fullName: string;
   email: string;
+  role?: string;
   tier: string;
 }
 
@@ -35,6 +37,32 @@ interface WatchlistItem {
   companyName: string;
 }
 
+function normalizeAuthPayload(raw: Record<string, unknown>): {
+  token: string | null;
+  user: UserProfile | null;
+} {
+  const tokenVal = raw.token ?? raw.Token;
+  const token = typeof tokenVal === 'string' && tokenVal ? tokenVal : null;
+
+  const rawUser = (raw.user ?? raw.User) as Record<string, unknown> | undefined;
+  if (!rawUser || typeof rawUser !== 'object') {
+    return { token, user: null };
+  }
+
+  const roleVal = rawUser.role ?? rawUser.Role;
+  const tierVal = rawUser.tier ?? rawUser.Tier;
+
+  const user: UserProfile = {
+    id: Number(rawUser.id ?? rawUser.Id ?? 0),
+    fullName: String(rawUser.fullName ?? rawUser.FullName ?? ''),
+    email: String(rawUser.email ?? rawUser.Email ?? ''),
+    role: typeof roleVal === 'string' ? roleVal : undefined,
+    tier: tierVal != null ? String(tierVal) : 'Free',
+  };
+
+  return { token, user };
+}
+
 export default function UserPanelPage() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -42,13 +70,11 @@ export default function UserPanelPage() {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [availableSymbols, setAvailableSymbols] = useState<SymbolInfo[]>([]);
 
-  // استیت‌های فرم ثبت دارایی جدید در پرتفوی
   const [selectedIsin, setSelectedIsin] = useState('');
   const [quantity, setQuantity] = useState('');
   const [avgPrice, setAvgPrice] = useState('');
   const [formMsg, setFormMsg] = useState('');
 
-  // استیت‌های فرم ورود / ثبت‌نام
   const [isRegister, setIsRegister] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -59,7 +85,6 @@ export default function UserPanelPage() {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
   useEffect(() => {
-    // دریافت لیست نمادها برای منوی کشویی فرم ثبت پرتفوی
     fetch(`${apiUrl}/api/symbols`)
       .then((res) => (res.ok ? res.json() : []))
       .then((list: SymbolInfo[]) => {
@@ -68,12 +93,26 @@ export default function UserPanelPage() {
       })
       .catch(() => {});
 
-    const savedToken = localStorage.getItem('ew_token');
-    const savedUser = localStorage.getItem('ew_user');
+    const savedToken =
+      localStorage.getItem('ew_token') || localStorage.getItem('token');
+    const savedUser =
+      localStorage.getItem('ew_user') || localStorage.getItem('user');
+
     if (savedToken && savedUser) {
-      setToken(savedToken);
-      setUser(JSON.parse(savedUser));
-      fetchDashboard(savedToken);
+      try {
+        const parsedUser = JSON.parse(savedUser) as UserProfile;
+        localStorage.setItem('ew_token', savedToken);
+        localStorage.setItem('token', savedToken);
+        localStorage.setItem('ew_user', JSON.stringify(parsedUser));
+        localStorage.setItem('user', JSON.stringify(parsedUser));
+        notifyAuthChanged();
+
+        setToken(savedToken);
+        setUser(parsedUser);
+        fetchDashboard(savedToken);
+      } catch {
+        // نادیده گرفتن JSON نامعتبر
+      }
     }
   }, [apiUrl]);
 
@@ -84,13 +123,12 @@ export default function UserPanelPage() {
 
     if (res.ok) {
       const data = await res.json();
-      const loadedPortfolio: PortfolioItem[] = data.portfolio ?? [];
-      const loadedWatchlist: WatchlistItem[] = data.watchlist ?? [];
+      const loadedPortfolio: PortfolioItem[] = data.portfolio ?? data.Portfolio ?? [];
+      const loadedWatchlist: WatchlistItem[] = data.watchlist ?? data.Watchlist ?? [];
 
       setPortfolio(loadedPortfolio);
       setWatchlist(loadedWatchlist);
 
-      // اشتراک زنده در SignalR برای تمام نمادهای پرتفوی و دیده‌بان
       const allIsins = Array.from(
         new Set([
           ...loadedPortfolio.map((p) => p.isin),
@@ -125,12 +163,12 @@ export default function UserPanelPage() {
 
     const data = await res.json();
     if (res.ok) {
-      setFormMsg(data.message || 'دارایی با موفقیت ثبت شد.');
+      setFormMsg(data.message || data.Message || 'دارایی با موفقیت ثبت شد.');
       setQuantity('');
       setAvgPrice('');
       await fetchDashboard(token);
     } else {
-      setFormMsg(data.message || 'خطا در ثبت دارایی');
+      setFormMsg(data.message || data.Message || 'خطا در ثبت دارایی');
     }
   }
 
@@ -168,22 +206,37 @@ export default function UserPanelPage() {
       body: JSON.stringify(body),
     });
 
-    const data = await res.json();
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      setAuthError(data.message || 'خطا در احراز هویت');
+      setAuthError(String(data.message ?? data.Message ?? 'خطا در احراز هویت'));
       return;
     }
 
-    localStorage.setItem('ew_token', data.token);
-    localStorage.setItem('ew_user', JSON.stringify(data.user));
-    setToken(data.token);
-    setUser(data.user);
-    await fetchDashboard(data.token);
+    const { token: nextToken, user: nextUser } = normalizeAuthPayload(data);
+    if (!nextToken || !nextUser) {
+      setAuthError('پاسخ احراز هویت نامعتبر است.');
+      return;
+    }
+
+    localStorage.setItem('ew_token', nextToken);
+    localStorage.setItem('token', nextToken);
+    localStorage.setItem('ew_user', JSON.stringify(nextUser));
+    localStorage.setItem('user', JSON.stringify(nextUser));
+    notifyAuthChanged();
+
+    setToken(nextToken);
+    setUser(nextUser);
+    await fetchDashboard(nextToken);
   }
 
   function handleLogout() {
     localStorage.removeItem('ew_token');
+    localStorage.removeItem('token');
+    localStorage.removeItem('accessToken');
     localStorage.removeItem('ew_user');
+    localStorage.removeItem('user');
+    notifyAuthChanged();
+
     setToken(null);
     setUser(null);
     setPortfolio([]);
@@ -266,7 +319,6 @@ export default function UserPanelPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-      {/* هدر پروفایل کاربر */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900 p-5 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3.5">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
@@ -292,7 +344,6 @@ export default function UserPanelPage() {
         </div>
       </div>
 
-      {/* فرم افزودن یا به‌روزرسانی دارایی در پرتفوی */}
       <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
         <div className="mb-4 flex items-center gap-2">
           <PlusCircle className="h-5 w-5 text-emerald-400" />
@@ -352,12 +403,9 @@ export default function UserPanelPage() {
           </div>
         </form>
 
-        {formMsg && (
-          <p className="mt-3 text-xs text-emerald-400">{formMsg}</p>
-        )}
+        {formMsg && <p className="mt-3 text-xs text-emerald-400">{formMsg}</p>}
       </div>
 
-      {/* جدول پرتفوی زنده */}
       <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
         <div className="mb-4 flex items-center gap-2">
           <Briefcase className="h-5 w-5 text-emerald-400" />
@@ -421,7 +469,6 @@ export default function UserPanelPage() {
         )}
       </div>
 
-      {/* بخش دیده‌بان شخصی کاربر */}
       <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-lg">
         <div className="mb-4 flex items-center gap-2">
           <Star className="h-5 w-5 text-amber-400" />
