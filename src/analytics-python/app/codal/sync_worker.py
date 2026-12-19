@@ -57,7 +57,7 @@ class CodalSyncService:
     def __init__(self, sql_conn_str: str, http_client=None):
         self.sql_conn_str = sql_conn_str
         self._owns_http = http_client is None
-        self.http = http_client or CodalHttpClient(min_interval=2.5)
+        self.http = http_client or CodalHttpClient(min_interval=8.0)
         self._locks: dict[int, asyncio.Lock] = {}
 
     def _connect(self):
@@ -93,8 +93,10 @@ class CodalSyncService:
         for symbol_id, ticker in await asyncio.to_thread(self._get_active_symbols, limit_symbols):
             try:
                 await self.sync_single_symbol(symbol_id, ticker, max_reports_per_symbol)
-            except CodalRateLimitError:
-                raise
+            except CodalRateLimitError as e:
+                logger.warning(f"Codal rate limited. Sleeping for {e.wait_seconds}s then ABORTING this batch.")
+                await asyncio.sleep(e.wait_seconds + 5)
+                return  # ← توقف کل batch، نه ادامه به نماد بعدی
             except Exception as exc:
                 logger.error('Codal %s: %s: %s', ticker, type(exc).__name__, exc)
 
