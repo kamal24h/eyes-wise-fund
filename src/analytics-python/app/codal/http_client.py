@@ -86,7 +86,11 @@ def retry_after(value, default):
 
 
 def _is_codal_host(host: str | None) -> bool:
-    return bool(host) and host.endswith('.codal.ir')
+    """پذیرش codal.ir و همه‌ی زیر‌دامنه‌های آن."""
+    if not host:
+        return False
+    host = host.lower()
+    return host == 'codal.ir' or host.endswith('.codal.ir')
 
 
 class CodalHttpClient:
