@@ -7,7 +7,7 @@ class CodalClient:
 
     def __init__(self, http_client: CodalHttpClient | None = None):
         self._owns_client = http_client is None
-        self.http = http_client or CodalHttpClient(min_interval=2.2)
+        self.http = http_client or CodalHttpClient(min_interval=8.0)
 
     async def search_financial_statements(
         self,

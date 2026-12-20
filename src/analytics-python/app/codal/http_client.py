@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import os
+# from curl_cffi.requests import AsyncSession
 import time
 from email.utils import parsedate_to_datetime
 
@@ -92,9 +93,15 @@ def _is_codal_host(host: str | None) -> bool:
     host = host.lower()
     return host == 'codal.ir' or host.endswith('.codal.ir')
 
+# class CodalHttpClient:
+#     def __init__(self, min_interval=2.2):
+#         self._client = AsyncSession(
+#             impersonate="chrome",
+#             timeout=httpx.Timeout(30, connect=10),
+#         )
 
 class CodalHttpClient:
-    def __init__(self, min_interval=2.2):
+    def __init__(self, min_interval=8.0):
         self.min_interval = min_interval
         self._lock = asyncio.Lock()
         self._next = self._blocked_until = 0.0

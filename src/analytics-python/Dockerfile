@@ -9,6 +9,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
     PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn
 
+# ============================================================
+# تنظیم میرور Debian لیارا (ایمیج پایه Debian bookworm است، نه Ubuntu)
+# ============================================================
+RUN mkdir -p /etc/apt/backup \
+    && for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do \
+         b="/etc/apt/backup/$(basename "$f")"; \
+         [ -f "$f" ] && [ ! -e "$b" ] && cp "$f" "$b"; \
+       done \
+    && truncate -s 0 /etc/apt/sources.list \
+    && CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME") \
+    && printf "Types: deb\nURIs: https://linux-mirror.liara.ir/repository/debian\nSuites: %s %s-updates\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://linux-mirror.liara.ir/repository/debian-security\nSuites: %s-security\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n" \
+       "$CODENAME" "$CODENAME" "$CODENAME" \
+       > /etc/apt/sources.list.d/debian.sources
+
 # نصب پیش‌نیازهای سیستمی و درایور ODBC 18 مایکروسافت برای اتصال pyodbc به SQL Server
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
@@ -33,7 +47,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         --trusted-host pypi.tuna.tsinghua.edu.cn \
         -r requirements.txt
 
-        # کپی استاندارد محتویات پروژه به /app (فولدر app دقیقاً در /app/app قرار می‌گیرد نه /app/app/app)
+# کپی استاندارد محتویات پروژه به /app (فولدر app دقیقاً در /app/app قرار می‌گیرد نه /app/app/app)
 COPY . .
 
 # ایجاد و تنظیم کاربر غیرروت (Non-root)

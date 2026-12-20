@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import Any, Optional
 
 import pyodbc
@@ -21,13 +22,18 @@ router = APIRouter(tags=["Fundamentals"])
 
 SQL_CONN_STR = os.getenv("SQL_CONNECTION_STRING", "")
 
+# ------------------------------------------------------------
+# Cooldown سراسری برای refresh=true — محافظت از IP کدال
+# ------------------------------------------------------------
+REFRESH_COOLDOWN_SECONDS = 60
+_last_refresh_ts: float = 0.0
+
 
 async def get_redis(request: Request) -> Optional[redis.Redis]:
     return getattr(request.app.state, "redis", None)
 
 
 def _get_codal_service(request: Request):
-    """سرویس singleton کدال که در lifespan ساخته شده؛ جلوگیری از ساخت rate-limiter جدید در هر درخواست."""
     return getattr(request.app.state, "codal_service", None)
 
 
@@ -108,20 +114,17 @@ def _fetch_symbol_and_reports(isin: str) -> tuple[Optional[dict[str, Any]], list
 def _extract_last_price(live_hash: dict) -> Optional[float]:
     if not live_hash:
         return None
-    # 1) اگر poller کلیدهای تخت نوشته باشد
     for key in (b"lastPrice", "lastPrice", b"price", "price"):
         if key in live_hash:
             try:
                 return float(live_hash[key])
             except (TypeError, ValueError):
                 pass
-    # 2) اگر poller بسته msgpack در فیلد "data" نوشته باشد
     raw = live_hash.get(b"data") or live_hash.get("data")
     if raw:
         try:
             import msgpack
             arr = msgpack.unpackb(raw, raw=False)
-            # MarketTickDto: [Isin, LastPrice, Volume, BuyerPower, Timestamp]
             if isinstance(arr, (list, tuple)) and len(arr) >= 2:
                 return float(arr[1])
         except Exception as exc:
@@ -137,8 +140,24 @@ async def get_fundamentals_by_isin(
     refresh: bool = Query(default=False),
     redis_client: Optional[redis.Redis] = Depends(get_redis),
 ) -> dict[str, Any]:
+    global _last_refresh_ts
+
     clean_key = isin.strip()
     cache_key = f"fundamental:v1:{clean_key.upper()}"
+
+    # ------------------------------------------------------------
+    # Cooldown برای refresh — جلوگیری از مسدود شدن IP کدال
+    # ------------------------------------------------------------
+    if refresh:
+        now = time.time()
+        elapsed = now - _last_refresh_ts
+        if elapsed < REFRESH_COOLDOWN_SECONDS:
+            wait = int(REFRESH_COOLDOWN_SECONDS - elapsed)
+            raise HTTPException(
+                status_code=429,
+                detail=f"لطفاً {wait} ثانیه صبر کنید و دوباره تلاش کنید.",
+            )
+        _last_refresh_ts = now
 
     if not refresh and redis_client is not None:
         try:
@@ -160,7 +179,7 @@ async def get_fundamentals_by_isin(
                 await codal_service.sync_single_symbol(
                     symbol_id=symbol_info["id"],
                     ticker=symbol_info["ticker"],
-                    limit=6,
+                    limit=3,  # کاهش از 6 به 3 برای فشار کمتر روی کدال
                 )
                 _, report_rows = _fetch_symbol_and_reports(clean_key)
             except Exception as exc:
