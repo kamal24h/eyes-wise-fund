@@ -4,8 +4,15 @@ WORKDIR /app
 # اطمینان از نصب تمام پکیج‌ها از جمله devDependencies (مثل next و typescript)
 ENV NODE_ENV=development
 
+# پیکربندی mirror npm لیارا
+ARG NPM_REGISTRY=https://package-mirror.liara.ir/repository/npm/
+
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+RUN if [ -f package-lock.json ]; then \
+      npm ci --registry="${NPM_REGISTRY}" --replace-registry-host=registry.npmjs.org; \
+    else \
+      npm install --registry="${NPM_REGISTRY}"; \
+    fi
 
 FROM node:22-alpine AS builder
 WORKDIR /app

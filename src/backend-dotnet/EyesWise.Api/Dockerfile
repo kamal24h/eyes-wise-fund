@@ -1,6 +1,9 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
+# پیکربندی mirror NuGet لیارا (برای تسریع restore)
+RUN dotnet nuget add source "https://package-mirror.liara.ir/repository/nuget/index.json" -n LiaraMirror
+
 # کپی تمام فایل‌های csproj برای بهره‌گیری از کش لایه‌های داکر هنگام restore
 COPY ["EyesWise.Api/EyesWise.Api.csproj", "EyesWise.Api/"]
 COPY ["EyesWise.Application/EyesWise.Application.csproj", "EyesWise.Application/"]
