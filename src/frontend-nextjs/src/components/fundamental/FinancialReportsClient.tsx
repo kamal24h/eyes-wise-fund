@@ -1,9 +1,8 @@
-
 'use client';
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Clock, FileText, Search, X } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, FileText, Search, X } from 'lucide-react';
 import { FinancialReportItem } from '@/types/fundamental';
 
 export function FinancialReportsClient({
@@ -36,7 +35,6 @@ export function FinancialReportsClient({
     <div className="space-y-6">
       {/* نوار فیلترها */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900 p-4 md:flex-row md:items-center">
-        {/* جستجوی نماد */}
         <div className="relative w-full md:w-72">
           <Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
@@ -48,7 +46,6 @@ export function FinancialReportsClient({
           />
         </div>
 
-        {/* فیلتر دوره گزارش و وضعیت حسابرسی */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 text-xs">
             {[
@@ -114,8 +111,9 @@ export function FinancialReportsClient({
                   className="transition-colors hover:bg-slate-800/40"
                 >
                   <td className="px-4 py-3.5">
+                    {/* ⚠️ لینک به صفحه بنیادی نماد (نه صفحه تکنیکال) */}
                     <Link
-                      href={`/symbols/${report.isin}`}
+                      href={`/fundamental/${report.isin}`}
                       className="font-bold text-white hover:text-emerald-400"
                     >
                       {report.ticker}
@@ -172,13 +170,23 @@ export function FinancialReportsClient({
                   </td>
 
                   <td className="px-4 py-3.5 text-center">
-                    <button
-                      onClick={() => setSelectedReport(report)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-400"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      ترازنامه
-                    </button>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        onClick={() => setSelectedReport(report)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-400"
+                        title="نمایش خلاصه ترازنامه"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        ترازنامه
+                      </button>
+                      <Link
+                        href={`/fundamental/${report.isin}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-700/50 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-400 transition-colors hover:bg-emerald-500/20"
+                        title="مشاهده صفحه کامل بنیادی نماد"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -246,6 +254,15 @@ export function FinancialReportsClient({
                   {selectedReport.shareholdersEquity.toLocaleString('fa-IR')} م.ریال
                 </span>
               </div>
+            </div>
+
+            <div className="mt-5">
+              <Link
+                href={`/fundamental/${selectedReport.isin}`}
+                className="block w-full rounded-lg bg-emerald-600 px-4 py-2 text-center text-sm font-bold text-white transition hover:bg-emerald-500"
+              >
+                مشاهده صفحه کامل بنیادی نماد
+              </Link>
             </div>
           </div>
         </div>

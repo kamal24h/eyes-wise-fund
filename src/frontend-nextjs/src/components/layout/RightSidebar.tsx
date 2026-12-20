@@ -9,6 +9,7 @@ import {
   ChevronDown,
   FileSpreadsheet,
   PieChart,
+  Search,
   Settings,
   ShieldCheck,
   UserCircle,
@@ -49,6 +50,12 @@ const MENU_ITEMS: MenuItem[] = [
         title: 'گزارشات مالی',
         href: '/fundamental/financial-reports',
         icon: <FileSpreadsheet className="h-4 w-4" />,
+      },
+      // زیرمنوی جدید:
+      {
+        title: 'تحلیل بنیادی نمادها',
+        href: '/fundamental/financial-reports',
+        icon: <Search className="h-4 w-4" />,
       },
     ],
   },
