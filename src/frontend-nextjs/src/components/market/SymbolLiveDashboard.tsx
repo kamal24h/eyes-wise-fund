@@ -62,7 +62,7 @@ export function SymbolLiveDashboard({
       {/* بخش اول: هدر اطلاعات نماد و کارت‌های آماری لحظه‌ای */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-md md:flex-row md:items-center">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-extrabold text-white">{symbol.ticker}</h1>
             <WatchlistButton isin={symbol.isin} ticker={symbol.ticker} />
 
@@ -136,8 +136,8 @@ export function SymbolLiveDashboard({
                 <span className="font-mono text-slate-200">{symbol.sectorId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">وضعیت نماد</span>
-                <span className="font-medium text-emerald-400">مجاز / فعال</span>
+                <span className="text-slate-400">شناسه بازار</span>
+                <span className="font-mono text-slate-200">{symbol.insCode || '—'}</span>
               </div>
             </div>
           </div>

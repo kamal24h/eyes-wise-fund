@@ -34,8 +34,11 @@ interface MenuItem {
 const MENU_ITEMS: MenuItem[] = [
   {
     title: 'اطلاعات بازار',
-    href: '/market',
     icon: <BarChart3 className="h-5 w-5" />,
+    children: [
+      { title: 'نمای بازار', href: '/market', icon: <BarChart3 className="h-4 w-4" /> },
+      { title: 'جستجوی سهام', href: '/search', icon: <Search className="h-4 w-4" /> },
+    ],
   },
   {
     title: 'تحلیل تکنیکال',
@@ -50,12 +53,6 @@ const MENU_ITEMS: MenuItem[] = [
         title: 'گزارشات مالی',
         href: '/fundamental/financial-reports',
         icon: <FileSpreadsheet className="h-4 w-4" />,
-      },
-      // زیرمنوی جدید:
-      {
-        title: 'تحلیل بنیادی نمادها',
-        href: '/fundamental/financial-reports',
-        icon: <Search className="h-4 w-4" />,
       },
     ],
   },
@@ -88,6 +85,7 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
 
   // باز نگه داشتن منوی تحلیل بنیادی به صورت پیش‌فرض برای دسترسی سریع به زیرمنو
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
+    'اطلاعات بازار': true,
     'تحلیل بنیادی': true,
   });
 

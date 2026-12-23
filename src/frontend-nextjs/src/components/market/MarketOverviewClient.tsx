@@ -247,7 +247,8 @@ export function MarketOverviewClient({
                   >
                     <td className="px-4 py-3.5">
                       <Link
-                        href={`/symbols/${symbol.isin}`}
+                        href={`/full/${encodeURIComponent(symbol.isin)}/${encodeURIComponent(symbol.ticker)}`}
+                        prefetch={false}
                         className="font-bold text-white hover:text-emerald-400"
                       >
                         {symbol.ticker}

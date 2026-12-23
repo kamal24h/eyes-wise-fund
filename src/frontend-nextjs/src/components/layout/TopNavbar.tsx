@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, Menu, TrendingUp, User } from 'lucide-react';
+import { Bell, Menu, Search, TrendingUp, User } from 'lucide-react';
 import { AdminUsersNavLink } from '@/components/navigation/AdminUsersNavLink';
 
 interface TopNavbarProps {
@@ -66,7 +66,10 @@ export function TopNavbar({ onToggleMobileMenu }: TopNavbarProps) {
       </div>
 
       {/* سمت چپ: لینک ادمین، ساعت و تاریخ، اعلان‌ها و نشان کاربر */}
-      <div className="flex items-center gap-3 md:gap-4">
+      <div className="flex items-center gap-1 sm:gap-3 md:gap-4">
+        <Link href="/search" title="جستجوی سهام" aria-label="جستجوی سهام" className="rounded-lg border border-teal-500/30 bg-teal-500/10 p-2 text-teal-300 hover:bg-teal-500/20">
+          <Search className="h-4 w-4" />
+        </Link>
         <div className="hidden sm:block">
           <AdminUsersNavLink />
         </div>
