@@ -32,7 +32,7 @@ export function SymbolFundamentalClient({
     try {
       const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
       const res = await fetch(
-        `${baseUrl}/api/fundamentals/${encodeURIComponent(isin)}?refresh=true`,
+        `${baseUrl}/api/fundamental/${encodeURIComponent(isin)}?refresh=true`,
         { cache: 'no-store' }
       );
       if (!res.ok) {

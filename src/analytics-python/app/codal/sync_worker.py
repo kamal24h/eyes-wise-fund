@@ -5,6 +5,7 @@ import os
 import re
 from contextlib import closing
 from datetime import date, datetime
+from decimal import Decimal
 
 import jdatetime
 
@@ -16,7 +17,9 @@ ALLOWED_PERIODS = (3, 6, 9, 12)
 COLUMNS = ('Revenue', 'GrossProfit', 'OperatingProfit', 'NetProfit', 'Eps', 'TotalAssets',
            'TotalLiabilities', 'ShareholdersEquity', 'AdminSellingCost', 'FinancialCost', 'Tax', 'RetainedEarnings')
 FIELDS = tuple(re.sub(r'(?<!^)([A-Z])', r'_\1', col).lower() for col in COLUMNS)
-BALANCE_TOLERANCE = 1000 # تلورانس توازن ترازنامه (به واحد همان اعداد)
+# BALANCE_TOLERANCE = 1000 # تلورانس توازن ترازنامه (به واحد همان اعداد)
+BALANCE_TOLERANCE = Decimal("1000")
+BALANCE_TOLERANCE_RATIO = Decimal("0.001")
 
 # الگوی «شرکت تابعه» در انتهای Title: پرانتز حاوی کلمه‌ی «شرکت» یا «صندوق» یا «موسسه» در انتها
 _SUBSIDIARY_TITLE_RE = re.compile(r'\s*\((?:شرکت|صندوق|موسسه|مؤسسه)[^()]*\)\s*$')
@@ -280,12 +283,19 @@ class CodalSyncService:
             return None
         # چک توازن ترازنامه با تلورانس نسبی
         assets = metrics['total_assets']
-        if abs(assets - metrics['total_liabilities'] - metrics['shareholders_equity']) > max(BALANCE_TOLERANCE, abs(assets) * 0.001):
-            logger.info(
-                'Balance mismatch (trace=%s): assets=%s liab=%s eq=%s',
-                trace, assets, metrics['total_liabilities'], metrics['shareholders_equity'],
-            )
-            return None
+        liab = metrics['total_liabilities']
+        eq = metrics['shareholders_equity']
+        tolerance = max(BALANCE_TOLERANCE, abs(assets) * BALANCE_TOLERANCE_RATIO)
+        if abs(assets - liab - eq) > tolerance:
+            logger.info('Balance mismatch (trace=%s): assets=%s liab=%s eq=%s', trace, assets, liab, eq)
+            return None       
+        
+        # if abs(assets - metrics['total_liabilities'] - metrics['shareholders_equity']) > max(BALANCE_TOLERANCE, abs(assets) * 0.001):
+        #     logger.info(
+        #         'Balance mismatch (trace=%s): assets=%s liab=%s eq=%s',
+        #         trace, assets, metrics['total_liabilities'], metrics['shareholders_equity'],
+        #     )
+        #     return None
 
         logger.info(
             'Extracted (trace=%s): year=%d months=%d audited=%s revenue=%s net=%s',

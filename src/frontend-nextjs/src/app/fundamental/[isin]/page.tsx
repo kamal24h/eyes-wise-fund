@@ -9,7 +9,7 @@ async function fetchFundamentalData(isin: string): Promise<SymbolFundamentalData
       process.env.INTERNAL_API_URL ||
       process.env.NEXT_PUBLIC_API_URL ||
       'http://localhost:5000';
-    const res = await fetch(`${baseUrl}/api/fundamentals/${encodeURIComponent(isin)}`, {
+    const res = await fetch(`${baseUrl}/api/fundamental/${encodeURIComponent(isin)}`, {
       cache: 'no-store',
     });
     if (!res.ok) return null;
