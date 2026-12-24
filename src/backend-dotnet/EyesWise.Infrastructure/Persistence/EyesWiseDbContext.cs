@@ -10,6 +10,7 @@ public class EyesWiseDbContext : DbContext
 {
     public EyesWiseDbContext(DbContextOptions<EyesWiseDbContext> options) : base(options) { }
 
+    public DbSet<IndustryGroup> IndustryGroups => Set<IndustryGroup>();
     public DbSet<Symbol> Symbols => Set<Symbol>();
     public DbSet<DailyCandle> DailyCandles => Set<DailyCandle>();
     public DbSet<IntradayTick> IntradayTicks => Set<IntradayTick>();
@@ -21,6 +22,14 @@ public class EyesWiseDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // جدول اطلاعات پایه در Schema: Market
+        modelBuilder.Entity<IndustryGroup>(entity =>
+        {
+            entity.ToTable("IndustryGroups", "Market");
+            entity.HasKey(x => x.SectorId);
+            entity.Property(x => x.SectorId).ValueGeneratedNever();
+            entity.Property(x => x.SectorName).IsRequired().HasMaxLength(150);
+        });
+
         modelBuilder.Entity<Symbol>(entity =>
 {
     entity.ToTable("Symbols", schema: "Market");

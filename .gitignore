@@ -68,3 +68,4 @@ src/analytics-python/venv/
 
 *.pyc
 *.zip
+docs/*.sql

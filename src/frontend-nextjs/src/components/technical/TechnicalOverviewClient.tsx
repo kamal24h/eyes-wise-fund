@@ -7,15 +7,26 @@ import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { useMarketStore } from '@/store/useMarketStore';
 import { MarketTick, SymbolInfo } from '@/types/market';
 
+const columns = ['نماد', 'گروه صنعت', 'قیمت زنده (ریال)', 'حجم مبنا', 'شناور آزاد', 'EPS برآوردی', 'P/E سهم', 'P/E گروه', 'ارزش بازار', 'نمودار (نماد)'];
+const collator = new Intl.Collator('fa', { numeric: true });
+type Sort = { index: number; direction: 'ascending' | 'descending' } | null;
+
 interface TechnicalOverviewClientProps {
+  sectors: { sectorId: number; sectorName: string }[];
   initialSymbols: SymbolInfo[];
   initialTicks: MarketTick[];
 }
 
 export function TechnicalOverviewClient({
   initialSymbols,
+  sectors,
   initialTicks,
 }: TechnicalOverviewClientProps) {
+  const [sort, setSort] = useState<Sort>(null);
+  function toggle(index: number) {
+    setSort(prev => prev?.index !== index ? { index, direction: 'ascending' }
+      : prev.direction === 'ascending' ? { index, direction: 'descending' } : null);
+  }
   const [search, setSearch] = useState('');
   const [selectedSector, setSelectedSector] = useState<string>('ALL');
 
@@ -40,17 +51,9 @@ export function TechnicalOverviewClient({
     connectStream();
     return () => {
       isMounted = false;
+      void marketSignalR.unsubscribeWatchlist(isins);
     };
   }, [initialSymbols, initialTicks, setInitialTicks]);
-
-  // استخراج لیست یکتای صنایع موجود برای فیلتر کشویی
-  const sectors = useMemo(() => {
-    const names = new Set<string>();
-    initialSymbols.forEach((s) => {
-      if (s.sectorName) names.add(s.sectorName);
-    });
-    return Array.from(names).sort((a, b) => a.localeCompare(b, 'fa'));
-  }, [initialSymbols]);
 
   const filteredSymbols = useMemo(() => {
     const q = search.trim();
@@ -62,13 +65,31 @@ export function TechnicalOverviewClient({
         s.isin.toLowerCase().includes(q.toLowerCase());
 
       const matchesSector =
-        selectedSector === 'ALL' || s.sectorName === selectedSector;
+        selectedSector === 'ALL' || String(s.sectorId) === selectedSector;
 
       return matchesSearch && matchesSector;
     });
   }, [initialSymbols, search, selectedSector]);
 
   // 1 میلیارد تومان = 10^10 ریال | 1 همت = 10^13 ریال
+  const rows = useMemo(() => {
+    const result = filteredSymbols.map(sym => {
+      const price = ticks[sym.isin]?.lastPrice ?? 0;
+      const livePe = price > 0 && sym.estimatedEps ? price / sym.estimatedEps : null;
+      const marketCap = price > 0 && sym.totalShares > 0 ? price * sym.totalShares : 0;
+      const values = [sym.ticker, sym.sectorName, price || null, sym.baseVolume || null,
+        sym.freeFloatPercent, sym.estimatedEps, livePe, sym.sectorPe, marketCap || null, sym.ticker];
+      return { sym, price, livePe, marketCap, values };
+    });
+    if (!sort) return result;
+    return result.sort((a, b) => {
+      const x = a.values[sort.index], y = b.values[sort.index];
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
+      const diff = typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
+      return sort.direction === 'ascending' ? diff : -diff;
+    });
+  }, [filteredSymbols, ticks, sort]);
+
   const formatMarketCapHemmat = (rialValue: number) => {
     if (!rialValue || rialValue <= 0) return '---';
     const hemmat = rialValue / 10_000_000_000_000;
@@ -103,8 +124,8 @@ export function TechnicalOverviewClient({
           >
             <option value="ALL">همه گروه‌های صنعت ({initialSymbols.length})</option>
             {sectors.map((sec) => (
-              <option key={sec} value={sec}>
-                {sec}
+              <option key={sec.sectorId} value={sec.sectorId}>
+                {sec.sectorName} ({sec.sectorId})
               </option>
             ))}
           </select>
@@ -116,35 +137,25 @@ export function TechnicalOverviewClient({
         <table className="w-full text-right text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
-              <th className="px-4 py-3.5 font-semibold">نماد / گروه صنعت</th>
-              <th className="px-4 py-3.5 font-semibold">قیمت زنده (ریال)</th>
-              <th className="px-4 py-3.5 font-semibold">حجم مبنا</th>
-              <th className="px-4 py-3.5 font-semibold">شناور آزاد</th>
-              <th className="px-4 py-3.5 font-semibold">EPS برآوردی</th>
-              <th className="px-4 py-3.5 font-semibold">P/E سهم / گروه</th>
-              <th className="px-4 py-3.5 font-semibold">ارزش بازار</th>
-              <th className="px-4 py-3.5 text-center font-semibold">نمودار تکنیکال</th>
+              {columns.map((label, index) => {
+                const direction = sort?.index === index ? sort.direction : 'none';
+                return <th key={label} scope="col" aria-sort={direction} className="px-4 py-3.5 font-semibold">
+                  <button type="button" onClick={() => toggle(index)} className="whitespace-nowrap hover:text-emerald-400">
+                    {label} {direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕'}
+                  </button>
+                </th>;
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
             {filteredSymbols.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-slate-500">
+                <td colSpan={columns.length} className="py-10 text-center text-slate-500">
                   نمادی مطابق با فیلتر انتخاب‌شده یافت نشد.
                 </td>
               </tr>
             ) : (
-              filteredSymbols.map((sym) => {
-                const liveTick = ticks[sym.isin];
-                const price = liveTick?.lastPrice ?? 0;
-
-                // محاسبه P/E لحظه‌ای بر اساس قیمت زنده و EPS برآوردی
-                const livePe =
-                  price > 0 && sym.estimatedEps && sym.estimatedEps > 0
-                    ? (price / sym.estimatedEps).toFixed(2)
-                    : '---';
-
-                const marketCap = price > 0 && sym.totalShares > 0 ? price * sym.totalShares : 0;
+              rows.map(({ sym, price, livePe, marketCap }) => {
 
                 return (
                   <tr key={sym.isin} className="transition-colors hover:bg-slate-800/40">
@@ -158,11 +169,9 @@ export function TechnicalOverviewClient({
                       <span className="mt-0.5 block text-[11px] text-slate-400">
                         {sym.companyName}
                       </span>
-                      {sym.sectorName && (
-                        <span className="mt-1 inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                          {sym.sectorName}
-                        </span>
-                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-300">
+                      {sym.sectorName || '—'}
                     </td>
 
                     <td className="px-4 py-3.5 font-mono text-sm font-bold text-slate-100">
@@ -182,8 +191,9 @@ export function TechnicalOverviewClient({
                     </td>
 
                     <td className="px-4 py-3.5 font-mono">
-                      <span className="font-bold text-emerald-400">{livePe}</span>
-                      <span className="mx-1 text-slate-600">/</span>
+                      <span dir="ltr" className="font-bold text-emerald-400">{livePe?.toFixed(2) ?? '---'}</span>
+                    </td>
+                    <td className="px-4 py-3.5 font-mono">
                       <span className="text-slate-400">
                         {sym.sectorPe != null ? sym.sectorPe.toFixed(2) : '---'}
                       </span>

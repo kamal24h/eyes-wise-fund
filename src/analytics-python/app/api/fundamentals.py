@@ -34,6 +34,7 @@ async def get_redis(request: Request) -> Optional[redis.Redis]:
 
 
 def _get_codal_service(request: Request):
+    """سرویس singleton کدال که در lifespan ساخته شده؛ جلوگیری از ساخت rate-limiter جدید در هر درخواست."""
     return getattr(request.app.state, "codal_service", None)
 
 
@@ -114,17 +115,20 @@ def _fetch_symbol_and_reports(isin: str) -> tuple[Optional[dict[str, Any]], list
 def _extract_last_price(live_hash: dict) -> Optional[float]:
     if not live_hash:
         return None
+    # 1) اگر poller کلیدهای تخت نوشته باشد
     for key in (b"lastPrice", "lastPrice", b"price", "price"):
         if key in live_hash:
             try:
                 return float(live_hash[key])
             except (TypeError, ValueError):
                 pass
+    # 2) اگر poller بسته msgpack در فیلد "data" نوشته باشد
     raw = live_hash.get(b"data") or live_hash.get("data")
     if raw:
         try:
             import msgpack
             arr = msgpack.unpackb(raw, raw=False)
+            # MarketTickDto: [Isin, LastPrice, Volume, BuyerPower, Timestamp]
             if isinstance(arr, (list, tuple)) and len(arr) >= 2:
                 return float(arr[1])
         except Exception as exc:

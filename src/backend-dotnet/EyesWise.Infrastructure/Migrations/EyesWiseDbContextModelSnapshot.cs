@@ -269,6 +269,14 @@ namespace EyesWise.Infrastructure.Migrations
                     b.ToTable("IntradayTicks", "History");
                 });
 
+            modelBuilder.Entity("EyesWise.Domain.Entities.IndustryGroup", b =>
+                {
+                    b.Property<int>("SectorId").HasColumnType("int");
+                    b.Property<string>("SectorName").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.HasKey("SectorId");
+                    b.ToTable("IndustryGroups", "Market");
+                });
+
             modelBuilder.Entity("EyesWise.Domain.Entities.Symbol", b =>
                 {
                     b.Property<int>("Id")

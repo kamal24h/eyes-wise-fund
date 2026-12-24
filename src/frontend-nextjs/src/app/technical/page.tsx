@@ -1,69 +1,35 @@
 import { connection } from 'next/server';
-import { Metadata } from 'next';
 import { TechnicalOverviewClient } from '@/components/technical/TechnicalOverviewClient';
-import { MarketTick, SymbolInfo } from '@/types/market';
+import type { MarketTick, SymbolInfo } from '@/types/market';
 
-export const metadata: Metadata = {
-  title: 'تحلیل تکنیکال و مشخصات تابلو نمادها | آیزوایزفاند',
-  description: 'جدول جامع نمادهای بورس و فرابورس، نسبت P/E، حجم مبنا، سهام شناور و دسترسی سریع به نمودارهای تکنیکال',
-};
+export const metadata = { title: 'تحلیل تکنیکال و مشخصات تابلو نمادها | آیزوایزفاند' };
 
-const getApiBaseUrl = () =>
-  process.env.INTERNAL_API_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:5000';
-
-async function fetchTechnicalSymbolsData(): Promise<{
-  symbols: SymbolInfo[];
-  ticks: MarketTick[];
-}> {
-  const baseUrl = getApiBaseUrl();
-
+async function load<T>(path: string): Promise<T | null> {
+  const base = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
   try {
-    const symbolsRes = await fetch(`${baseUrl}/api/symbols`, {
-      next: { revalidate: 60 },
-    });
-
-    if (!symbolsRes.ok) {
-      return { symbols: [], ticks: [] };
-    }
-
-    const symbols: SymbolInfo[] = await symbolsRes.json();
-    if (symbols.length === 0) {
-      return { symbols: [], ticks: [] };
-    }
-
-    const isins = symbols.map((s) => s.isin);
-    const ticksRes = await fetch(`${baseUrl}/api/symbols/watchlist`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(isins),
-      cache: 'no-store',
-    });
-
-    const ticks: MarketTick[] = ticksRes.ok ? await ticksRes.json() : [];
-    return { symbols, ticks };
-  } catch {
-    return { symbols: [], ticks: [] };
+    const res = await fetch(`${base}/api/symbols/${path}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } catch (err) {
+    console.error(path, err);
+    return null;
   }
 }
 
 export default async function TechnicalAnalysisPage() {
   await connection();
-  const { symbols, ticks } = await fetchTechnicalSymbolsData();
-
+  const [data, groups] = await Promise.all([
+    load<{ symbols: SymbolInfo[]; ticks: MarketTick[] }>('overview'),
+    load<{ sectorId: number; sectorName: string }[]>('industry-groups'),
+  ]);
+  if (!data) return <p role="alert">دریافت اطلاعات نمادها ناموفق بود. اتصال به API را بررسی کنید.</p>;
+  const names = new Map(groups?.map(g => [g.sectorId, g.sectorName] as const));
+  const symbols = data.symbols.map(s => ({ ...s, sectorName: names.get(s.sectorId) ?? s.sectorName }));
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6">
-      <div>
-        <h1 className="text-xl font-extrabold text-white md:text-2xl">
-          تحلیل تکنیکال و مشخصات جامع نمادها
-        </h1>
-        <p className="mt-1 text-xs text-slate-400 md:text-sm">
-          مشاهده اطلاعات پایه، حجم مبنا، درصد سهام شناور، نسبت P/E لحظه‌ای و ورود به فضای نمودارهای تکنیکال هر نماد
-        </p>
-      </div>
-
-      <TechnicalOverviewClient initialSymbols={symbols} initialTicks={ticks} />
+      <h1 className="text-xl font-extrabold text-white">تحلیل تکنیکال و مشخصات جامع نمادها</h1>
+      {!groups?.length && <p className="text-amber-400">{groups ? 'جدول گروه‌های صنعت هنوز خالی است.' : 'دریافت فهرست صنایع ناموفق بود.'}</p>}
+      <TechnicalOverviewClient initialSymbols={symbols} initialTicks={data.ticks} sectors={groups ?? []} />
     </div>
   );
 }

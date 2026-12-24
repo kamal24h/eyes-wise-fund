@@ -58,12 +58,17 @@ public class SymbolsController : ControllerBase
     }
     
     // 2. دریافت اطلاعات کامل یک نماد + آخرین وضعیت زنده + 5 مظنه خرید و فروش از Redis
+    [HttpGet("industry-groups")]
+    public async Task<IActionResult> GetIndustryGroups(CancellationToken ct)
+        => Ok(await _dbContext.IndustryGroups.AsNoTracking()
+            .OrderBy(g => g.SectorName).ThenBy(g => g.SectorId).ToListAsync(ct));
     [HttpGet("overview")]
     public async Task<IActionResult> GetOverview(CancellationToken ct)
     {
         var symbols = await _dbContext.Symbols.AsNoTracking()
             .Where(s => s.IsActive).OrderBy(s => s.Ticker)
-            .Select(s => new { s.Id, s.Isin, s.Ticker, s.CompanyName, s.SectorId })
+            .Select(s => new { s.Id, s.Isin, s.Ticker, s.CompanyName, s.SectorId,
+                s.SectorName, s.BaseVolume, s.TotalShares, s.EstimatedEps, s.FreeFloatPercent, s.SectorPe })
             .ToListAsync(ct);
         var ticks = new List<LiveSymbolState>(symbols.Count);
         foreach (var batch in symbols.Select(s => s.Isin).Chunk(50))

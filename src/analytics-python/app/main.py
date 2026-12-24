@@ -28,7 +28,7 @@ logger = logging.getLogger("AnalyticsOrchestrator")
 SQL_CONN_STR = os.getenv(
     "SQL_CONNECTION_STRING",
     "DRIVER={ODBC Driver 18 for SQL Server};Server=sqlserver,1433;Database=EyesWiseFund;"
-    "User Id=sa;Password=CHANGE_ME_IN_ENV;TrustServerCertificate=true;",
+    "User Id=sa;Password=EyesWise_Operation@123!;TrustServerCertificate=true;",
 )
 if "CHANGE_ME" in SQL_CONN_STR:
     logger.warning("SQL_CONNECTION_STRING defaults are in use — set the real password via env!")
