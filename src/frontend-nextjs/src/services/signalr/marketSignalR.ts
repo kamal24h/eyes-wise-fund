@@ -67,7 +67,10 @@ class MarketSignalRService {
       useMarketStore.getState().setConnectionStatus(true);
       // عضویت مجدد در گروه‌های قبلی پس از قطع و وصل شدن شبکه
       if (this.subscribedIsins.size > 0) {
-        await this.subscribeToWatchlist(Array.from(this.subscribedIsins));
+        const current = Array.from(this.subscribedIsins);
+        for (let i = 0; i < current.length; i += 50) {
+          await this.connection!.invoke('SubscribeToWatchlist', current.slice(i, i + 50));
+        }
       }
     });
 
@@ -100,7 +103,20 @@ class MarketSignalRService {
   public async subscribeToWatchlist(isins: string[]): Promise<void> {
     isins.forEach((id) => this.subscribedIsins.add(id));
     if (this.connection?.state === signalR.HubConnectionState.Connected) {
-      await this.connection.invoke('SubscribeToWatchlist', isins);
+      for (let i = 0; i < isins.length; i += 50) {
+        const batch = isins.slice(i, i + 50).filter(id => this.subscribedIsins.has(id));
+        if (batch.length) await this.connection.invoke('SubscribeToWatchlist', batch);
+      }
+    }
+  }
+
+  public async unsubscribeWatchlist(isins: string[]): Promise<void> {
+    isins.forEach(id => this.subscribedIsins.delete(id));
+    if (this.connection?.state === signalR.HubConnectionState.Connected) {
+      for (let i = 0; i < isins.length; i += 50) {
+        const batch = isins.slice(i, i + 50).filter(id => !this.subscribedIsins.has(id));
+        if (batch.length) await this.connection.invoke('UnsubscribeFromWatchlist', batch);
+      }
     }
   }
 

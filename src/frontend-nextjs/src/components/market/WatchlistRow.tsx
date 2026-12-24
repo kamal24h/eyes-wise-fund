@@ -42,7 +42,7 @@ export function WatchlistRow({ symbol }: WatchlistRowProps) {
       <td className="py-3 px-4 font-mono">
         {tick ? (
           <span className={tick.buyerPower >= 1 ? 'text-emerald-400' : 'text-rose-400'}>
-            {tick.buyerPower.toFixed(2)}
+            {tick.buyerPower >= 0 ? tick.buyerPower.toFixed(2) : '---'}
           </span>
         ) : (
           '---'

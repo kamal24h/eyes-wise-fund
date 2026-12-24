@@ -50,25 +50,28 @@ export function MarketOverviewClient({
       }
     }
 
-    initMarketStream();
+    initMarketStream().catch(console.error);
 
     return () => {
       isMounted = false;
+      marketSignalR.unsubscribeWatchlist(isins).catch(console.error);
     };
   }, [initialSymbols, initialTicks, setInitialTicks]);
 
   // محاسبه آمار خلاصه بالای صفحه بر اساس آخرین تیک‌های زنده
   const marketStats = useMemo(() => {
-    const activeTicks = Object.values(ticks);
+    const activeTicks = initialSymbols.map(s => ticks[s.isin]).filter(Boolean);
     const totalVolume = activeTicks.reduce((sum, t) => sum + t.volume, 0);
     const strongBuyersCount = activeTicks.filter((t) => t.buyerPower >= 1.2).length;
 
     return {
+      covered: activeTicks.length,
+      hasPower: activeTicks.some(t => t.buyerPower >= 0),
       activeCount: initialSymbols.length,
       totalVolume,
       strongBuyersCount,
     };
-  }, [ticks, initialSymbols.length]);
+  }, [ticks, initialSymbols]);
 
   // فیلتر و مرتب‌سازی لیست نمادها
   const processedSymbols = useMemo(() => {
@@ -129,7 +132,7 @@ export function MarketOverviewClient({
             </span>
             <span className="flex items-center gap-1.5 text-xs text-emerald-400">
               <Radio className={`h-3.5 w-3.5 ${isConnected ? 'animate-pulse' : 'text-amber-400'}`} />
-              {isConnected ? 'جریان داده متصل' : 'در حال اتصال...'}
+              {isConnected ? 'جریان داده متصل' : 'در حال اتصال...'} · دارای داده: {marketStats.covered.toLocaleString('fa-IR')}
             </span>
           </div>
         </div>
@@ -138,7 +141,7 @@ export function MarketOverviewClient({
           <span className="text-xs text-slate-400">مجموع حجم معاملات رصدشده</span>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-extrabold text-slate-100">
-              {marketStats.totalVolume.toLocaleString('fa-IR')}
+              {marketStats.covered ? marketStats.totalVolume.toLocaleString('fa-IR') : '—'}
             </span>
             <span className="text-xs text-slate-500">سهم</span>
           </div>
@@ -148,7 +151,7 @@ export function MarketOverviewClient({
           <span className="text-xs text-slate-400">نمادهای با ورود پول قدرتمند</span>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-extrabold text-emerald-400">
-              {marketStats.strongBuyersCount.toLocaleString('fa-IR')}
+              {marketStats.hasPower ? marketStats.strongBuyersCount.toLocaleString('fa-IR') : '—'}
             </span>
             <span className="flex items-center gap-1 text-xs text-emerald-400/80">
               <TrendingUp className="h-3.5 w-3.5" />
@@ -267,7 +270,7 @@ export function MarketOverviewClient({
                     </td>
 
                     <td className="px-4 py-3.5 font-mono">
-                      {tick ? (
+                      {tick && tick.buyerPower >= 0 ? (
                         <span
                           className={`inline-flex rounded-md px-2 py-0.5 font-bold ${
                             tick.buyerPower >= 1.2

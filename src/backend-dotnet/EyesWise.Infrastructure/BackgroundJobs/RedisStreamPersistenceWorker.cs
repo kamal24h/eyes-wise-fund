@@ -209,7 +209,7 @@ public class RedisStreamPersistenceWorker : BackgroundService
             using var scope = _scopeFactory.CreateScope();
             var bulkRepo = scope.ServiceProvider.GetRequiredService<ITickBulkRepository>();
             await bulkRepo.BulkInsertTicksAsync(ticks, ct);
-            _logger.LogInformation("تعداد {Count} تیک معاملاتی در SQL Server آرشیو شد.", ticks.Count);
+            // _logger.LogInformation("تعداد {Count} تیک معاملاتی در SQL Server آرشیو شد.", ticks.Count);
         }
 
         // Ack به تفکیک stream
@@ -303,8 +303,8 @@ public class RedisStreamPersistenceWorker : BackgroundService
             var tsMs = Convert.ToInt64(arr[4]);
 
             // تخمین Buy/Sell از buyerPower — چون poller این اطلاعات را جدا نمی‌فرستد
-            var approxBuy = (long)(volume * Math.Min(1.0, buyerPower) / (1.0 + buyerPower));
-            var approxSell = volume - approxBuy;
+            var approxBuy = buyerPower < 0 ? 0L : (long)(volume * Math.Min(1.0, buyerPower) / (1.0 + buyerPower));
+            var approxSell = buyerPower < 0 ? 0L : volume - approxBuy;
 
             tick = new IntradayTick
             {

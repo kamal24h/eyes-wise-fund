@@ -110,7 +110,7 @@ export function SymbolLiveDashboard({
                 liveTick && liveTick.buyerPower >= 1 ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
-              {liveTick ? liveTick.buyerPower.toFixed(2) : '---'}
+              {liveTick && liveTick.buyerPower >= 0 ? liveTick.buyerPower.toFixed(2) : '---'}
             </span>
           </div>
         </div>

@@ -58,6 +58,22 @@ public class SymbolsController : ControllerBase
     }
     
     // 2. دریافت اطلاعات کامل یک نماد + آخرین وضعیت زنده + 5 مظنه خرید و فروش از Redis
+    [HttpGet("overview")]
+    public async Task<IActionResult> GetOverview(CancellationToken ct)
+    {
+        var symbols = await _dbContext.Symbols.AsNoTracking()
+            .Where(s => s.IsActive).OrderBy(s => s.Ticker)
+            .Select(s => new { s.Id, s.Isin, s.Ticker, s.CompanyName, s.SectorId })
+            .ToListAsync(ct);
+        var ticks = new List<LiveSymbolState>(symbols.Count);
+        foreach (var batch in symbols.Select(s => s.Isin).Chunk(50))
+        {
+            ct.ThrowIfCancellationRequested();
+            ticks.AddRange(await _cacheService.GetMarketWatchAsync(batch, ct));
+        }
+        return Ok(new { symbols, ticks });
+    }
+
     [HttpGet("{isin}")]
     public async Task<IActionResult> GetSymbolDetails(string isin, CancellationToken ct)
     {
