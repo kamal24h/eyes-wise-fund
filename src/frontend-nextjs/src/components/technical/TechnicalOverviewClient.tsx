@@ -7,21 +7,24 @@ import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { useMarketStore } from '@/store/useMarketStore';
 import { MarketTick, SymbolInfo } from '@/types/market';
 
-const columns = ['نماد', 'گروه صنعت', 'قیمت زنده (ریال)', 'حجم مبنا', 'شناور آزاد', 'EPS برآوردی', 'P/E سهم', 'P/E گروه', 'ارزش بازار', 'نمودار (نماد)'];
+import { columns } from '@/lib/technical-columns';
 const collator = new Intl.Collator('fa', { numeric: true });
 type Sort = { index: number; direction: 'ascending' | 'descending' } | null;
 
 interface TechnicalOverviewClientProps {
+  hidden?: string[];
   sectors: { sectorId: number; sectorName: string }[];
   initialSymbols: SymbolInfo[];
   initialTicks: MarketTick[];
 }
 
 export function TechnicalOverviewClient({
+  hidden = [],
   initialSymbols,
   sectors,
   initialTicks,
 }: TechnicalOverviewClientProps) {
+  const show = columns.map(c => c.fixed || !hidden.includes(c.key));
   const [sort, setSort] = useState<Sort>(null);
   function toggle(index: number) {
     setSort(prev => prev?.index !== index ? { index, direction: 'ascending' }
@@ -137,7 +140,8 @@ export function TechnicalOverviewClient({
         <table className="w-full text-right text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
-              {columns.map((label, index) => {
+              {columns.map(({label}, index) => {
+                if (!show[index]) return null;
                 const direction = sort?.index === index ? sort.direction : 'none';
                 return <th key={label} scope="col" aria-sort={direction} className="px-4 py-3.5 font-semibold">
                   <button type="button" onClick={() => toggle(index)} className="whitespace-nowrap hover:text-emerald-400">
@@ -150,7 +154,7 @@ export function TechnicalOverviewClient({
           <tbody className="divide-y divide-slate-800/70">
             {filteredSymbols.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="py-10 text-center text-slate-500">
+                <td colSpan={show.filter(Boolean).length} className="py-10 text-center text-slate-500">
                   نمادی مطابق با فیلتر انتخاب‌شده یافت نشد.
                 </td>
               </tr>
@@ -170,38 +174,38 @@ export function TechnicalOverviewClient({
                         {sym.companyName}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-slate-300">
+                    {show[1] && <td className="px-4 py-3.5 text-slate-300">
                       {sym.sectorName || '—'}
-                    </td>
+                    </td>}
 
                     <td className="px-4 py-3.5 font-mono text-sm font-bold text-slate-100">
                       {price > 0 ? price.toLocaleString('fa-IR') : '---'}
                     </td>
 
-                    <td className="px-4 py-3.5 font-mono text-slate-300">
+                    {show[3] && <td className="px-4 py-3.5 font-mono text-slate-300">
                       {sym.baseVolume > 0 ? sym.baseVolume.toLocaleString('fa-IR') : '---'}
-                    </td>
+                    </td>}
 
-                    <td className="px-4 py-3.5 font-mono text-slate-300">
+                    {show[4] && <td className="px-4 py-3.5 font-mono text-slate-300">
                       {sym.freeFloatPercent != null ? `${sym.freeFloatPercent}٪` : '---'}
-                    </td>
+                    </td>}
 
-                    <td className="px-4 py-3.5 font-mono text-slate-200">
+                    {show[5] && <td className="px-4 py-3.5 font-mono text-slate-200">
                       {sym.estimatedEps != null ? sym.estimatedEps.toLocaleString('fa-IR') : '---'}
-                    </td>
+                    </td>}
 
-                    <td className="px-4 py-3.5 font-mono">
+                    {show[6] && <td className="px-4 py-3.5 font-mono">
                       <span dir="ltr" className="font-bold text-emerald-400">{livePe?.toFixed(2) ?? '---'}</span>
-                    </td>
-                    <td className="px-4 py-3.5 font-mono">
+                    </td>}
+                    {show[7] && <td className="px-4 py-3.5 font-mono">
                       <span className="text-slate-400">
                         {sym.sectorPe != null ? sym.sectorPe.toFixed(2) : '---'}
                       </span>
-                    </td>
+                    </td>}
 
-                    <td className="px-4 py-3.5 font-mono text-slate-300">
+                    {show[8] && <td className="px-4 py-3.5 font-mono text-slate-300">
                       {formatMarketCapHemmat(marketCap)}
-                    </td>
+                    </td>}
 
                     <td className="px-4 py-3.5 text-center">
                       <Link

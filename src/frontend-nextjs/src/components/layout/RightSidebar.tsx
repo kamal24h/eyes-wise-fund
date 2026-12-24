@@ -70,6 +70,7 @@ const MENU_ITEMS: MenuItem[] = [
   {
     title: 'تنظیمات',
     href: '/settings',
+    adminOnly: true,
     icon: <Settings className="h-5 w-5" />,
   },
 ];
