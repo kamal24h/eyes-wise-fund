@@ -8,6 +8,7 @@ import {
   CandlestickChart,
   ChevronDown,
   FileSpreadsheet,
+  Menu,
   PieChart,
   Search,
   Settings,
@@ -82,6 +83,19 @@ interface RightSidebarProps {
 
 export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps) {
   const pathname = usePathname();
+  const [compact, setCompact] = useState(false);
+  const toggleLabel = compact ? 'باز کردن منو' : 'باریک کردن منو';
+  useEffect(() => {
+    try { setCompact(localStorage.getItem('ew_sidebar_compact') === '1'); }
+    catch { /* Browser storage is optional. */ }
+  }, []);
+
+  function toggleWidth() {
+    setCompact(!compact);
+    try { localStorage.setItem('ew_sidebar_compact', compact ? '0' : '1'); }
+    catch { /* Keep the in-memory preference. */ }
+  }
+
   const [isAdmin, setIsAdmin] = useState(false);
 
   // باز نگه داشتن منوی تحلیل بنیادی به صورت پیش‌فرض برای دسترسی سریع به زیرمنو
@@ -129,10 +143,36 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
       )}
 
       <aside
-        className={`fixed bottom-0 right-0 top-14 z-50 flex w-64 flex-col border-l border-slate-800 bg-slate-900 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
-          isMobileOpen ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed bottom-0 right-0 top-14 z-50 flex w-64 shrink-0 flex-col overflow-hidden whitespace-nowrap border-l border-slate-800 bg-slate-900 transition-[width,transform,translate] duration-200 motion-reduce:transition-none lg:static lg:visible lg:translate-x-0 ${compact ? 'lg:w-[72px]' : ''} ${
+          isMobileOpen ? 'translate-x-0' : 'invisible translate-x-full'
         }`}
       >
+        <div className="hidden items-center gap-3 border-b border-slate-800 px-3 py-2 lg:flex">
+          <button type="button" onClick={toggleWidth} title={toggleLabel} aria-label={toggleLabel}
+            aria-expanded={!compact} aria-controls="sidebar-full"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-300 hover:bg-slate-800 hover:text-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400">
+            <Menu className="h-5 w-5" />
+          </button>
+          {!compact && <span className="text-sm font-bold text-slate-200">منوی دسترسی</span>}
+        </div>
+        {compact && (
+          <nav aria-label="دسترسی سریع" className="hidden flex-1 flex-col items-center gap-2 overflow-y-auto py-4 lg:flex">
+            {visibleItems.map(item => (
+              <div key={item.title} className="space-y-2">
+                {(item.children ?? [item]).map(link => {
+                  const active = isLinkActive(link.href);
+                  return <Link key={link.href} href={link.href!} title={link.title} aria-label={link.title}
+                    aria-current={active ? 'page' : undefined}
+                    className={`grid h-11 w-11 place-items-center rounded-xl transition-colors hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-400 [&_svg]:size-5 ${
+                      active ? 'bg-emerald-500/10 text-emerald-400' : item.adminOnly ? 'text-rose-300' : 'text-slate-300 hover:text-white'
+                    }`}>
+                    {link.icon}
+                  </Link>;
+                })}
+              </div>
+            ))}
+          </nav>
+        )}
         {/* هدر اختصاصی در موبایل */}
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 lg:hidden">
           <span className="text-sm font-bold text-slate-200">منوی دسترسی</span>
@@ -146,7 +186,7 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
         </div>
 
         {/* لیست آیتم‌های اصلی منو */}
-        <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
+        <nav id="sidebar-full" className={`flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden px-3 py-4 ${compact ? 'lg:hidden' : ''}`}>
           {visibleItems.map((item) => {
             const hasChildren = Boolean(item.children?.length);
             const isOpen = openMenus[item.title];
@@ -240,7 +280,7 @@ export function RightSidebar({ isMobileOpen, onCloseMobile }: RightSidebarProps)
         </nav>
 
         {/* فوتر وضعیت سیستم در پایین سایدبار */}
-        <div className="border-t border-slate-800 p-4">
+        <div className={`border-t border-slate-800 p-4 ${compact ? 'lg:hidden' : ''}`}>
           <div className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-xs">
             <span className="text-slate-400">وضعیت هسته معاملات</span>
             <span className="flex items-center gap-1.5 font-medium text-emerald-400">
