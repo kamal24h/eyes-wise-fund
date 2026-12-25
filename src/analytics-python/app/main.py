@@ -12,6 +12,7 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException
 
 from app.tsetmc.symbol_sync import TsetmcSymbolSynchronizer
 from app.tsetmc.live_market_poller import TsetmcLiveMarketPoller
+from app.ime import scheduler as ime_scheduler
 from app.codal.sync_worker import CodalSyncService
 from app.api.fundamentals import router as fundamentals_router
 
@@ -187,6 +188,7 @@ async def lifespan(app: FastAPI):
     tasks = [
         asyncio.create_task(orchestrator.symbol_scheduler_loop(), name="symbol-sync-loop"),
         asyncio.create_task(orchestrator.live_market_loop(), name="tsetmc-live-loop"),
+        asyncio.create_task(ime_scheduler(), name="ime-sync-loop"),
         asyncio.create_task(orchestrator.codal_scheduler_loop(), name="codal-sync-loop"),
     ]
     logger.info("سرویس EyesWise Analytics با ۳ موتور هم‌زمان (نمادها، استریم زنده و کدال) فعال شد.")

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
+  Boxes,
   CandlestickChart,
   ChevronDown,
   FileSpreadsheet,
@@ -56,6 +57,11 @@ const MENU_ITEMS: MenuItem[] = [
         icon: <FileSpreadsheet className="h-4 w-4" />,
       },
     ],
+  },
+  {
+    title: 'کامودیتی',
+    href: '/commodity',
+    icon: <Boxes className="h-5 w-5" />,
   },
   {
     title: 'پنل کاربر',

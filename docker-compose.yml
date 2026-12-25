@@ -96,6 +96,9 @@ services:
     restart: unless-stopped
     environment:
       TZ: "Asia/Tehran"
+      IME_ENABLED: "${IME_ENABLED:-true}"
+      IME_QUOTES_JSON: "${IME_QUOTES_JSON:-[]}"
+      IME_CDC_JSON: "${IME_CDC_JSON:-[]}"
       CODAL_ENABLE_BULK: "${CODAL_ENABLE_BULK:-true}"
       SQL_CONNECTION_STRING: "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=${DB_NAME};UID=sa;PWD=${MSSQL_SA_PASSWORD};TrustServerCertificate=yes;"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
