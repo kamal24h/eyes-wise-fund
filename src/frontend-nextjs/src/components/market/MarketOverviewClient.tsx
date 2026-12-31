@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowUpDown,
   Filter,
   Radio,
   Search,
@@ -12,13 +11,15 @@ import {
 import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { useMarketStore } from '@/store/useMarketStore';
 import { MarketTick, SymbolInfo } from '@/types/market';
+import { useTableSort } from '@/lib/use-table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
+import { compareSortValues } from '@/lib/table-sort';
 
 interface MarketOverviewClientProps {
   initialSymbols: SymbolInfo[];
   initialTicks: MarketTick[];
 }
 
-type SortField = 'ticker' | 'lastPrice' | 'volume' | 'buyerPower';
 
 export function MarketOverviewClient({
   initialSymbols,
@@ -26,8 +27,6 @@ export function MarketOverviewClient({
 }: MarketOverviewClientProps) {
   const [search, setSearch] = useState('');
   const [onlySmartMoney, setOnlySmartMoney] = useState(false); // فیلتر قدرت خریدار > 1.2
-  const [sortBy, setSortBy] = useState<SortField>('volume');
-  const [sortAsc, setSortAsc] = useState(false);
 
   const setInitialTicks = useMarketStore((state) => state.setInitialTicks);
   const isConnected = useMarketStore((state) => state.isConnected);
@@ -94,31 +93,16 @@ export function MarketOverviewClient({
       return true;
     });
 
-    return filtered.sort((a, b) => {
-      const tickA = ticks[a.isin];
-      const tickB = ticks[b.isin];
+    return filtered.sort((a, b) => compareSortValues(ticks[a.isin]?.volume, ticks[b.isin]?.volume, 'desc'));
+  }, [initialSymbols, ticks, search, onlySmartMoney]);
 
-      let comparison = 0;
-      if (sortBy === 'ticker') {
-        comparison = a.ticker.localeCompare(b.ticker, 'fa');
-      } else {
-        const valA = tickA ? tickA[sortBy] : -1;
-        const valB = tickB ? tickB[sortBy] : -1;
-        comparison = valA - valB;
-      }
-
-      return sortAsc ? comparison : -comparison;
-    });
-  }, [initialSymbols, ticks, search, onlySmartMoney, sortBy, sortAsc]);
-
-  const handleSort = (field: SortField) => {
-    if (sortBy === field) {
-      setSortAsc((prev) => !prev);
-    } else {
-      setSortBy(field);
-      setSortAsc(false);
-    }
-  };
+  const sorted = useTableSort(processedSymbols, [
+    { label: 'نماد / شرکت', value: s => s.ticker },
+    { label: 'آخرین قیمت (ریال)', value: s => ticks[s.isin]?.lastPrice },
+    { label: 'حجم معاملات', value: s => ticks[s.isin]?.volume },
+    { label: 'قدرت خریدار', value: s => { const power = ticks[s.isin]?.buyerPower; return power >= 0 ? power : null; } },
+    { label: 'نمودار و عمق بازار', sortLabel: 'نمودار و عمق بازار (بر اساس نماد)', value: s => s.ticker },
+  ]);
 
   return (
     <div className="space-y-6">
@@ -194,43 +178,7 @@ export function MarketOverviewClient({
         <table className="w-full text-right text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
-              <th className="px-4 py-3.5">
-                <button
-                  onClick={() => handleSort('ticker')}
-                  className="flex items-center gap-1 font-semibold hover:text-white"
-                >
-                  <span>نماد / شرکت</span>
-                  <ArrowUpDown className="h-3 w-3" />
-                </button>
-              </th>
-              <th className="px-4 py-3.5">
-                <button
-                  onClick={() => handleSort('lastPrice')}
-                  className="flex items-center gap-1 font-semibold hover:text-white"
-                >
-                  <span>آخرین قیمت (ریال)</span>
-                  <ArrowUpDown className="h-3 w-3" />
-                </button>
-              </th>
-              <th className="px-4 py-3.5">
-                <button
-                  onClick={() => handleSort('volume')}
-                  className="flex items-center gap-1 font-semibold hover:text-white"
-                >
-                  <span>حجم معاملات</span>
-                  <ArrowUpDown className="h-3 w-3" />
-                </button>
-              </th>
-              <th className="px-4 py-3.5">
-                <button
-                  onClick={() => handleSort('buyerPower')}
-                  className="flex items-center gap-1 font-semibold hover:text-white"
-                >
-                  <span>قدرت خریدار</span>
-                  <ArrowUpDown className="h-3 w-3" />
-                </button>
-              </th>
-              <th className="px-4 py-3.5 text-center font-semibold">نمودار و عمق بازار</th>
+              {sorted.headers.map(header => <SortableTableHeader key={header.label} {...header} className="px-4 py-3.5 font-semibold" />)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
@@ -241,7 +189,7 @@ export function MarketOverviewClient({
                 </td>
               </tr>
             ) : (
-              processedSymbols.map((symbol) => {
+              sorted.rows.map((symbol) => {
                 const tick = ticks[symbol.isin];
                 return (
                   <tr

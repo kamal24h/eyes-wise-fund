@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { useTableSort } from "@/lib/use-table-sort";
+import { SortableTableHeader } from "@/components/fundamental/SortableTableHeader";
 import type { CandleData } from "@/types/market";
 import type { SymbolFundamentalData } from "../../../fundamental/[isin]/report-view";
 const panel =
@@ -217,6 +219,10 @@ export function Technical({ candles }: { candles: CandleData[] }) {
   );
 }
 export function Finance({ data: d }: { data: SymbolFundamentalData }) {
+  const statement = useTableSort(d.incomeStatementRows, [
+    { label: 'شرح', value: row => row.label },
+    ...d.periods.map((label, i) => ({ label, value: (row: SymbolFundamentalData['incomeStatementRows'][number]) => row.values[i] })),
+  ]);
   const q = d.chartSeries,
     labels = q.map((v) => v.period);
   return (
@@ -264,16 +270,11 @@ export function Finance({ data: d }: { data: SymbolFundamentalData }) {
           <table className="w-full text-right text-sm whitespace-nowrap">
             <thead>
               <tr className="text-teal-300">
-                <th className="p-3">شرح</th>
-                {d.periods.map((p, j) => (
-                  <th className="p-3" key={j}>
-                    {p}
-                  </th>
-                ))}
+                {statement.headers.map((header, i) => <SortableTableHeader key={i} {...header} className="p-3" />)}
               </tr>
             </thead>
             <tbody>
-              {d.incomeStatementRows.map((row) => (
+              {statement.rows.map((row) => (
                 <tr
                   key={row.label}
                   className={
@@ -283,7 +284,7 @@ export function Finance({ data: d }: { data: SymbolFundamentalData }) {
                       : "text-slate-300")
                   }
                 >
-                  <th className="p-3">{row.label}</th>
+                  <th scope="row" className="p-3">{row.label}</th>
                   {row.values.map((v, j) => (
                     <td
                       key={j}

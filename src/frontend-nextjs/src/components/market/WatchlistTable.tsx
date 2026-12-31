@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useTableSort } from '@/lib/use-table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
 import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { useMarketStore } from '@/store/useMarketStore';
 import { WatchlistRow } from '@/components/market/WatchlistRow';
@@ -36,15 +38,19 @@ export function WatchlistTable({ initialSymbols = [] }: { initialSymbols?: Symbo
     initRealtime();
   }, [initialSymbols, setInitialTicks]);
 
+  const tickMap = useMarketStore(state => state.ticks);
+  const sorted = useTableSort(initialSymbols, [
+    { label: 'نماد', value: s => s.ticker },
+    { label: 'نام شرکت', value: s => s.companyName },
+    { label: 'آخرین قیمت', value: s => tickMap[s.isin]?.lastPrice },
+    { label: 'حجم معاملات', value: s => tickMap[s.isin]?.volume },
+    { label: 'قدرت خریدار', value: s => { const power = tickMap[s.isin]?.buyerPower; return power >= 0 ? power : null; } },
+  ]);
   return (
     <table className="w-full text-right border-collapse">
       <thead>
         <tr className="text-slate-400 text-sm border-b border-slate-700">
-          <th className="py-3 px-4">نماد</th>
-          <th className="py-3 px-4">نام شرکت</th>
-          <th className="py-3 px-4">آخرین قیمت</th>
-          <th className="py-3 px-4">حجم معاملات</th>
-          <th className="py-3 px-4">قدرت خریدار</th>
+          {sorted.headers.map(header => <SortableTableHeader key={header.label} {...header} className="py-3 px-4" />)}
         </tr>
       </thead>
       <tbody>
@@ -55,7 +61,7 @@ export function WatchlistTable({ initialSymbols = [] }: { initialSymbols?: Symbo
             </td>
           </tr>
         ) : (
-          initialSymbols.map((symbol) => (
+          sorted.rows.map((symbol) => (
             <WatchlistRow key={symbol.isin} symbol={symbol} />
           ))
         )}

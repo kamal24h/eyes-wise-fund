@@ -77,6 +77,31 @@ public sealed class MonthlyReportsController(EyesWiseDbContext db) : ControllerB
         IQueryable<SummaryRow> query, Expression<Func<SummaryRow, TKey>> key, bool descending) =>
         descending ? query.OrderByDescending(key) : query.OrderBy(key);
 
+    // Resolve one report per exact market symbol, without loading the report tables.
+    [HttpPost("latest")]
+    public async Task<IActionResult> Latest([FromBody] string[] isins, CancellationToken ct)
+    {
+        if (isins.Length > 100 || isins.Any(i => string.IsNullOrWhiteSpace(i) || i.Length > 32))
+            return BadRequest();
+        if (isins.Length == 0) return Ok(Array.Empty<SummaryRow>());
+
+        var codes = JsonSerializer.Serialize(isins.Distinct(StringComparer.Ordinal));
+        var results = await db.Database.SqlQuery<SummaryRow>($"""
+            SELECT r.TracingNo, s.Isin, s.Ticker, s.CompanyName, r.Title,
+                   r.PeriodEnd, r.PublishedAt, r.IsCorrection, r.ExtractionStatus
+            FROM [Market].[Symbols] AS s
+            CROSS APPLY (
+                SELECT TOP (1) m.TracingNo, m.Title, m.PeriodEnd, m.PublishedAt, m.IsCorrection, m.ExtractionStatus
+                FROM [Fundamental].[MonthlyActivityReports] AS m
+                WHERE m.SymbolId = s.Id
+                ORDER BY m.PeriodEnd DESC, m.PublishedAt DESC, m.IsCorrection DESC,
+                         LEN(m.TracingNo) DESC, m.TracingNo DESC
+            ) AS r
+            WHERE s.Isin IN (SELECT [Isin] FROM OPENJSON({codes}) WITH ([Isin] nvarchar(32) '$'))
+            """).ToListAsync(ct);
+        return Ok(results);
+    }
+
     [HttpGet("{tracingNo}")]
     public async Task<IActionResult> Detail(string tracingNo, CancellationToken ct)
     {

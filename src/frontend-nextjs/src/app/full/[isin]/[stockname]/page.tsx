@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { SymbolLiveDashboard } from "@/components/market/SymbolLiveDashboard";
+import { LatestMonthly } from "@/components/fundamental/LatestMonthly";
 import type {
   SymbolInfo,
   MarketTick,
@@ -119,8 +120,15 @@ export default async function Stock({
             </dl>
           )}
         </header>
+        <section id="monthly" className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5" aria-labelledby="monthly-title">
+          <h2 id="monthly-title" className="text-lg font-bold">آخرین گزارش فعالیت ماهانه کدال</h2>
+          <Suspense fallback={<p>در حال دریافت گزارش ماهانه…</p>}>
+            <LatestMonthly isin={isin} />
+          </Suspense>
+        </section>
         <nav className="flex flex-wrap gap-2 text-sm">
           {[
+            ["monthly", "گزارش ماهانه"],
             ["market", "تابلو و سفارش‌ها"],
             ["technical", "تحلیل تکنیکال"],
             ["reports", "سودآوری کدال"],

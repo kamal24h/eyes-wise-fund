@@ -1,4 +1,5 @@
 import type { SymbolInfo } from "@/types/market";
+import { fetchLatestMonthly, type MonthlyReport } from "@/lib/monthly-reports";
 
 type Row = Pick<SymbolInfo, "isin" | "ticker" | "companyName">;
 export async function GET(request: Request) {
@@ -31,7 +32,18 @@ export async function GET(request: Request) {
           : r.ticker.startsWith(query)
             ? 2
             : 3;
-    return Response.json(rows.sort((a, b) => rank(a) - rank(b)));
+    let reports: MonthlyReport[] | undefined;
+    try {
+      reports = await fetchLatestMonthly([...new Set(rows.map(r => r.isin))].slice(0, 100), request.signal);
+    } catch {
+      // Monthly availability must not break the symbol search.
+    }
+    const latest = new Map(reports?.map(r => [r.isin, r]));
+    return Response.json(rows.sort((a, b) => rank(a) - rank(b)).map(row => {
+      const report = latest.get(row.isin);
+      return { ...row, monthly: report ? { tracingNo: report.tracingNo, periodEnd: report.periodEnd } : null,
+        monthlyUnavailable: reports === undefined };
+    }));
   } catch {
     return Response.json({ error: "Search unavailable" }, { status: 502 });
   }

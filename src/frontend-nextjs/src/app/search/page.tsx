@@ -9,7 +9,11 @@ import {
   Layers,
 } from "lucide-react";
 import type { SymbolInfo } from "@/types/market";
-type Row = Pick<SymbolInfo, "isin" | "ticker" | "companyName">;
+import { fullStockPath, monthlyReportPath } from "@/lib/stock-links";
+type Row = Pick<SymbolInfo, "isin" | "ticker" | "companyName"> & {
+  monthly: { tracingNo: string; periodEnd: string } | null;
+  monthlyUnavailable: boolean;
+};
 export default function SearchPage() {
   const [input, setInput] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -139,6 +143,13 @@ export default function SearchPage() {
                     <p className="mt-1 text-sm text-slate-300">
                       {r.companyName}
                     </p>
+                    {r.monthly ? (
+                      <Link prefetch={false} href={monthlyReportPath(r.monthly.tracingNo)} className="mt-2 inline-block text-sm text-emerald-300 hover:underline">
+                        آخرین گزارش ماهانه <bdi>{r.monthly.periodEnd.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])}</bdi>
+                      </Link>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-400">{r.monthlyUnavailable ? 'گزارش ماهانه فعلاً در دسترس نیست.' : 'گزارش ماهانه‌ای ثبت نشده است.'}</p>
+                    )}
                   </div>
                   <div className="grid shrink-0 grid-cols-3 gap-2">
                     <Link
@@ -159,7 +170,7 @@ export default function SearchPage() {
                     </Link>
                     <Link
                       prefetch={false}
-                      href={`/full/${id}/${encodeURIComponent(r.ticker)}`}
+                      href={fullStockPath(r.isin, r.ticker)}
                       className={style + " bg-teal-300 text-slate-950"}
                     >
                       <Layers className="hidden size-4 sm:block" />

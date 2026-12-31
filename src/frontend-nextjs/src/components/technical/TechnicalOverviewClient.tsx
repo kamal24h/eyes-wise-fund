@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { CandlestickChart, Layers, Search } from 'lucide-react';
 import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { useMarketStore } from '@/store/useMarketStore';
+import { fullStockPath } from '@/lib/stock-links';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
+import { compareSortValues, nextSort, type SortState } from '@/lib/table-sort';
 import { MarketTick, SymbolInfo } from '@/types/market';
 
 import { columns } from '@/lib/technical-columns';
-const collator = new Intl.Collator('fa', { numeric: true });
-type Sort = { index: number; direction: 'ascending' | 'descending' } | null;
+type Sort = SortState<string>;
 
 interface TechnicalOverviewClientProps {
   hidden?: string[];
@@ -27,8 +29,7 @@ export function TechnicalOverviewClient({
   const show = columns.map(c => c.fixed || !hidden.includes(c.key));
   const [sort, setSort] = useState<Sort>(null);
   function toggle(index: number) {
-    setSort(prev => prev?.index !== index ? { index, direction: 'ascending' }
-      : prev.direction === 'ascending' ? { index, direction: 'descending' } : null);
+    setSort(prev => nextSort(prev, String(index)));
   }
   const [search, setSearch] = useState('');
   const [selectedSector, setSelectedSector] = useState<string>('ALL');
@@ -86,10 +87,8 @@ export function TechnicalOverviewClient({
     });
     if (!sort) return result;
     return result.sort((a, b) => {
-      const x = a.values[sort.index], y = b.values[sort.index];
-      if (x == null || y == null) return Number(x == null) - Number(y == null);
-      const diff = typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
-      return sort.direction === 'ascending' ? diff : -diff;
+      const index = Number(sort.key);
+      return compareSortValues(a.values[index], b.values[index], sort.direction);
     });
   }, [filteredSymbols, ticks, sort]);
 
@@ -142,12 +141,8 @@ export function TechnicalOverviewClient({
             <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
               {columns.map(({label}, index) => {
                 if (!show[index]) return null;
-                const direction = sort?.index === index ? sort.direction : 'none';
-                return <th key={label} scope="col" aria-sort={direction} className="px-4 py-3.5 font-semibold">
-                  <button type="button" onClick={() => toggle(index)} className="whitespace-nowrap hover:text-emerald-400">
-                    {label} {direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕'}
-                  </button>
-                </th>;
+                return <SortableTableHeader key={label} label={label} direction={sort?.key === String(index) ? sort.direction : undefined}
+                  sortLabel={index === 9 ? `${label} (بر اساس نماد)` : undefined} onClick={() => toggle(index)} className="px-4 py-3.5 font-semibold" />;
               })}
             </tr>
           </thead>
@@ -215,6 +210,7 @@ export function TechnicalOverviewClient({
                         <CandlestickChart className="h-3.5 w-3.5" />
                         <span>چارت و عمق</span>
                       </Link>
+                      <Link prefetch={false} href={fullStockPath(sym.isin, sym.ticker)} className="mt-2 block whitespace-nowrap text-teal-300 hover:underline">نمای کامل</Link>
                     </td>
                   </tr>
                 );

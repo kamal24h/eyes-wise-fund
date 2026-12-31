@@ -43,6 +43,8 @@ public class AdminUsersController : ControllerBase
         [FromQuery] string? role,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? sort = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
         page = Math.Max(1, page);
@@ -64,10 +66,23 @@ public class AdminUsersController : ControllerBase
             query = query.Where(u => u.Role == normalizedRole);
         }
 
+        if ((sort is not null || direction is not null) &&
+            (sort is not ("name" or "email" or "role" or "active" or "id") || direction is not ("asc" or "desc")))
+            return BadRequest();
+
+        bool desc = direction == "desc";
+        var order = sort switch
+        {
+            "name" => desc ? query.OrderByDescending(u => u.FullName) : query.OrderBy(u => u.FullName),
+            "email" => desc ? query.OrderByDescending(u => u.Email) : query.OrderBy(u => u.Email),
+            "role" => desc ? query.OrderByDescending(u => u.Role) : query.OrderBy(u => u.Role),
+            "active" => desc ? query.OrderByDescending(u => u.IsActive) : query.OrderBy(u => u.IsActive),
+            "id" => desc ? query.OrderByDescending(u => u.Id) : query.OrderBy(u => u.Id),
+            _ => query.OrderByDescending(u => u.CreatedAtUtc),
+        };
         var totalCount = await query.CountAsync(ct);
 
-        var items = await query
-            .OrderByDescending(u => u.CreatedAtUtc)
+        var items = await order.ThenBy(u => u.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(u => new

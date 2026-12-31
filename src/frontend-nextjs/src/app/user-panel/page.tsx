@@ -14,6 +14,8 @@ import { useMarketStore } from '@/store/useMarketStore';
 import { marketSignalR } from '@/services/signalr/marketSignalR';
 import { SymbolInfo } from '@/types/market';
 import { notifyAuthChanged } from '@/lib/auth-role';
+import { useTableSort } from '@/lib/use-table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
 
 interface UserProfile {
   id: number;
@@ -82,6 +84,16 @@ export default function UserPanelPage() {
   const [authError, setAuthError] = useState('');
 
   const ticks = useMarketStore((state) => state.ticks);
+  const priceOf = (p: PortfolioItem) => ticks[p.isin]?.lastPrice ?? p.averageBuyPrice;
+  const sortedPortfolio = useTableSort(portfolio, [
+    { label: 'نماد', value: p => p.ticker },
+    { label: 'تعداد', value: p => p.quantity },
+    { label: 'میانگین خرید', value: p => p.averageBuyPrice },
+    { label: 'قیمت زنده', value: priceOf },
+    { label: 'ارزش روز (ریال)', value: p => priceOf(p) * p.quantity },
+    { label: 'سود / زیان لحظه‌ای', value: p => (priceOf(p) - p.averageBuyPrice) * p.quantity },
+    { label: 'حذف', sortLabel: 'حذف (بر اساس نماد)', value: p => p.ticker, className: 'py-3 text-center' },
+  ]);
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
   useEffect(() => {
@@ -421,18 +433,12 @@ export default function UserPanelPage() {
             <table className="w-full text-right text-xs">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-3">نماد</th>
-                  <th className="py-3">تعداد</th>
-                  <th className="py-3">میانگین خرید</th>
-                  <th className="py-3">قیمت زنده</th>
-                  <th className="py-3">ارزش روز (ریال)</th>
-                  <th className="py-3">سود / زیان لحظه‌ای</th>
-                  <th className="py-3 text-center">حذف</th>
+                  {sortedPortfolio.headers.map(header => <SortableTableHeader key={header.label} {...header} className={header.className ?? 'py-3'} />)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {portfolio.map((pos) => {
-                  const livePrice = ticks[pos.isin]?.lastPrice ?? pos.averageBuyPrice;
+                {sortedPortfolio.rows.map((pos) => {
+                  const livePrice = priceOf(pos);
                   const currentValue = livePrice * pos.quantity;
                   const pnl = (livePrice - pos.averageBuyPrice) * pos.quantity;
                   const pnlPct = ((livePrice - pos.averageBuyPrice) / pos.averageBuyPrice) * 100;

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { MonthlyTable } from '@/components/fundamental/MonthlyTable';
 import { faDigits, fetchMonthly, monthlyPath, publishedLabel, safeCodalUrl, type MonthlyReportDetail } from '@/lib/monthly-reports';
 
 export const metadata: Metadata = { title: 'جزئیات گزارش فعالیت ماهانه | آیزوایزفاند' };
@@ -46,23 +47,7 @@ export default async function MonthlyDetailPage({ params }: { params: Promise<{ 
         جدول این گزارش در سامانه استخراج نشده است. در صورت وجود، از لینک منبع کدال یا فایل پیوست استفاده کنید.
       </p> : <>
         <p className="text-sm text-slate-400">مقادیر با واحد و ستون‌های گزارش ناشر نمایش داده می‌شوند. ستون ماه و ستون تجمعی را جداگانه بخوانید.</p>
-        {report.tables.map((table, index) => <section key={index} className="space-y-2 rounded-xl border border-slate-800 bg-slate-900 p-3">
-          <h2 className="font-semibold">{faDigits(table.title || `جدول ${index + 1}`)}</h2>
-          <div className="overflow-x-auto">
-            <table aria-label={table.title || `جدول ${faDigits(String(index + 1))}`} className="min-w-full border-collapse text-right text-sm">
-              <tbody>
-                {table.rows.map((row, rowIndex) => <tr key={rowIndex} className="odd:bg-slate-950/40">
-                  {row.map((cell, colIndex) => {
-                    const Tag = cell.header ? 'th' : 'td';
-                    return <Tag key={colIndex} colSpan={cell.colSpan} rowSpan={cell.rowSpan} className="min-w-24 border border-slate-800 px-3 py-2 align-top">
-                      <bdi>{faDigits(cell.text)}</bdi>
-                    </Tag>;
-                  })}
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
-        </section>)}
+        {report.tables.map((table, index) => <MonthlyTable key={index} table={table} index={index} />)}
       </>}
     </main>
   );

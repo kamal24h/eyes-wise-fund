@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { fullStockPath } from '@/lib/stock-links';
 import { CheckCircle2, Clock, FileText, Search, X } from 'lucide-react';
 import { FinancialReportItem } from '@/types/fundamental';
 import { nextSort, type SortState } from '@/lib/table-sort';
@@ -194,6 +195,7 @@ export function FinancialReportsClient({
                   </td>
 
                   <td className="px-4 py-3.5 text-center">
+                    <Link prefetch={false} href={fullStockPath(report.isin, report.ticker)} className="mb-2 block whitespace-nowrap text-teal-300 hover:underline">نمای کامل</Link>
                     <button
                       onClick={() => setSelectedReport(report)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-400"

@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { useTableSort } from '@/lib/use-table-sort';
+import { SortableTableHeader } from './SortableTableHeader';
 
 export interface QuarterlyIncomeRow {
   label: string;
@@ -52,6 +54,16 @@ export function FundamentalOverview({
   rows,
   productMix,
 }: Props) {
+  const products = useTableSort(productMix, [
+    { label: 'شرح محصول', value: p => p.name },
+    { label: 'فصل اخیر', value: p => p.recentShare },
+    { label: 'میانگین', value: p => p.avgShare },
+    { label: 'تغییر (Δ)', value: p => p.delta },
+  ]);
+  const statement = useTableSort(rows, [
+    { label: 'شرح اقلام (میلیارد تومان)', value: row => row.label, className: 'py-3 px-4 text-right font-bold sticky right-0 bg-slate-100 z-10 min-w-[210px]' },
+    ...periods.map((period, i) => ({ label: period, value: (row: QuarterlyIncomeRow) => row.values[i], className: `py-3 px-4 text-center font-bold min-w-[115px] ${i === 0 ? 'bg-sky-50 text-sky-900' : ''}` })),
+  ]);
   return (
     <div dir="rtl" className="space-y-5 bg-slate-50 text-slate-900 p-4 md:p-6 rounded-2xl border border-slate-200">
       {/* هدر نماد و وضعیت گزارش */}
@@ -113,14 +125,11 @@ export function FundamentalOverview({
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 text-xs">
-                <th className="py-2.5 px-3 text-right font-semibold">شرح محصول</th>
-                <th className="py-2.5 px-3 text-center font-semibold">فصل اخیر</th>
-                <th className="py-2.5 px-3 text-center font-semibold">میانگین</th>
-                <th className="py-2.5 px-3 text-center font-semibold">تغییر (Δ)</th>
+                {products.headers.map((header, i) => <SortableTableHeader key={header.label} {...header} className={`py-2.5 px-3 font-semibold ${i === 0 ? 'text-right' : 'text-center'}`} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {productMix.map((item) => {
+              {products.rows.map((item) => {
                 const isPos = item.delta > 0;
                 const isNeg = item.delta < 0;
                 return (
@@ -170,23 +179,11 @@ export function FundamentalOverview({
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 text-xs border-b border-slate-200">
-                <th className="py-3 px-4 text-right font-bold sticky right-0 bg-slate-100 z-10 min-w-[210px]">
-                  شرح اقلام (میلیارد تومان)
-                </th>
-                {periods.map((period, idx) => (
-                  <th
-                    key={period}
-                    className={`py-3 px-4 text-center font-bold min-w-[115px] ${
-                      idx === 0 ? 'bg-sky-50 text-sky-900' : ''
-                    }`}
-                  >
-                    {period}
-                  </th>
-                ))}
+                {statement.headers.map((header, i) => <SortableTableHeader key={i} {...header} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((row) => (
+              {statement.rows.map((row) => (
                 <tr
                   key={row.label}
                   className={

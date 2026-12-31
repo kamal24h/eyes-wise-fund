@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { useTableSort } from '@/lib/use-table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
 
 export interface QuarterlySeriesPoint {
   period: string;
@@ -73,6 +75,16 @@ function formatGrowthBadge(pct: number): { text: string; cls: string } {
 }
 
 export function SymbolFundamentalView({ data }: { data: SymbolFundamentalData }) {
+  const products = useTableSort(data.productMix, [
+    { label: 'شرح محصول', value: p => p.name },
+    { label: 'فصل اخیر', value: p => p.recentSharePct },
+    { label: 'میانگین', value: p => p.avgSharePct },
+    { label: 'تغییر (Δ)', value: p => p.deltaPct },
+  ]);
+  const statement = useTableSort(data.incomeStatementRows, [
+    { label: 'شرح اقلام صورت سود و زیان', value: row => row.label, className: 'py-3 px-4 text-right font-bold sticky right-0 bg-slate-100 z-10 min-w-[220px]' },
+    ...data.periods.map((period, i) => ({ label: period, value: (row: SymbolFundamentalData['incomeStatementRows'][number]) => row.values[i], className: `py-3 px-4 text-center font-bold min-w-[110px] ${i === 0 ? 'bg-sky-100/70 text-sky-950' : ''}` })),
+  ]);
   const growth12M = formatGrowthBadge(data.profitGrowth12MPct);
   const growthQ = formatGrowthBadge(data.profitGrowthQuarterPct);
 
@@ -254,14 +266,11 @@ export function SymbolFundamentalView({ data }: { data: SymbolFundamentalData })
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 text-xs">
-                <th className="py-2.5 px-3 text-right font-semibold">شرح محصول</th>
-                <th className="py-2.5 px-3 text-center font-semibold">فصل اخیر</th>
-                <th className="py-2.5 px-3 text-center font-semibold">میانگین</th>
-                <th className="py-2.5 px-3 text-center font-semibold">تغییر (Δ)</th>
+                {products.headers.map((header, i) => <SortableTableHeader key={header.label} {...header} className={`py-2.5 px-3 font-semibold ${i === 0 ? 'text-right' : 'text-center'}`} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data.productMix.map((prod) => {
+              {products.rows.map((prod) => {
                 const badge = formatGrowthBadge(prod.deltaPct);
                 return (
                   <tr key={prod.name} className="hover:bg-slate-50">
@@ -302,23 +311,11 @@ export function SymbolFundamentalView({ data }: { data: SymbolFundamentalData })
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-slate-100 text-slate-700 text-xs border-b border-slate-200">
-                <th className="py-3 px-4 text-right font-bold sticky right-0 bg-slate-100 z-10 min-w-[220px]">
-                  شرح اقلام صورت سود و زیان
-                </th>
-                {data.periods.map((period, idx) => (
-                  <th
-                    key={period}
-                    className={`py-3 px-4 text-center font-bold min-w-[110px] ${
-                      idx === 0 ? 'bg-sky-100/70 text-sky-950' : ''
-                    }`}
-                  >
-                    {period}
-                  </th>
-                ))}
+                {statement.headers.map((header, i) => <SortableTableHeader key={i} {...header} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data.incomeStatementRows.map((row) => (
+              {statement.rows.map((row) => (
                 <tr
                   key={row.label}
                   className={

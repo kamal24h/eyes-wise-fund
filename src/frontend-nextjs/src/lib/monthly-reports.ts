@@ -42,6 +42,23 @@ export async function fetchMonthly<T>(suffix = ''): Promise<T | null> {
   return response.json() as Promise<T>;
 }
 
+export async function fetchLatestMonthly(isins: string[], signal?: AbortSignal): Promise<MonthlyReport[]> {
+  if (!isins.length) return [];
+  const base = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const timeout = AbortSignal.timeout(3500);
+  const response = await fetch(`${base.replace(/\/$/, '')}/api${monthlyPath}/latest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(isins),
+    cache: 'no-store',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!response.ok) throw new Error(`Latest monthly reports API: ${response.status}`);
+  const reports: unknown = await response.json();
+  if (!Array.isArray(reports)) throw new Error('Invalid monthly reports response');
+  return reports as MonthlyReport[];
+}
+
 const digits = '۰۱۲۳۴۵۶۷۸۹';
 export const faDigits = (str: string) => str.replace(/[0-9]/g, d => digits[Number(d)]);
 export const asciiDigits = (str: string) => str.replace(/[۰-۹٠-٩]/g, d => String(d.charCodeAt(0) & 15));

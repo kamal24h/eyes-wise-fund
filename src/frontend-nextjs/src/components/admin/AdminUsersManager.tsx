@@ -1,6 +1,14 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { nextSort, type SortState } from '@/lib/table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
+
+const columns = [
+  ['name', 'نام و نام خانوادگی'], ['email', 'ایمیل'], ['role', 'نقش فعلی'],
+  ['role', 'تغییر نقش'], ['active', 'وضعیت حساب'], ['id', 'عملیات'],
+] as const;
+type UserSort = typeof columns[number][0];
 
 export type UserRole = 'Admin' | 'Analyst' | 'User';
 
@@ -52,6 +60,8 @@ export function AdminUsersManager() {
   const [totalCount, setTotalCount] = useState(0);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('');
+  const [sort, setSort] = useState<SortState<UserSort>>(null);
+  const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -94,18 +104,24 @@ export function AdminUsersManager() {
   }, [resetTargetUser, closeResetModal]);
 
   const loadUsers = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     setErrorMsg(null);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
       if (roleFilter) params.set('role', roleFilter);
+      if (sort) {
+        params.set('sort', sort.key);
+        params.set('direction', sort.direction);
+      }
 
       const res = await fetch(`${apiBase}/api/admin/users?${params.toString()}`, {
         headers: getAuthHeaders(),
         cache: 'no-store',
       });
 
+      if (id !== requestId.current) return;
       if (res.status === 401 || res.status === 403) {
         setErrorMsg('دسترسی غیرمجاز: لطفاً با حساب کاربری دارای نقش Admin وارد شوید.');
         setUsers([]);
@@ -117,14 +133,15 @@ export function AdminUsersManager() {
       }
 
       const data: UsersResponse = await res.json();
+      if (id !== requestId.current) return;
       setUsers(data.items || []);
       setTotalCount(data.totalCount || 0);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'خطای ناشناخته رخ داد');
+      if (id === requestId.current) setErrorMsg(err instanceof Error ? err.message : 'خطای ناشناخته رخ داد');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, [apiBase, search, roleFilter]);
+  }, [apiBase, search, roleFilter, sort]);
 
   useEffect(() => {
     loadUsers();
@@ -410,12 +427,11 @@ export function AdminUsersManager() {
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-slate-100 text-slate-700 text-xs border-b border-slate-200">
-                <th className="py-3 px-4 text-right font-bold">نام و نام خانوادگی</th>
-                <th className="py-3 px-4 text-right font-bold">ایمیل</th>
-                <th className="py-3 px-4 text-center font-bold">نقش فعلی</th>
-                <th className="py-3 px-4 text-center font-bold">تغییر نقش</th>
-                <th className="py-3 px-4 text-center font-bold">وضعیت حساب</th>
-                <th className="py-3 px-4 text-center font-bold">عملیات</th>
+                {columns.map(([key, label], i) => <SortableTableHeader key={label} label={label}
+                  direction={sort?.key === key ? sort.direction : undefined}
+                  sortLabel={i === 3 ? 'تغییر نقش (بر اساس نقش فعلی)' : key === 'id' ? 'عملیات (بر اساس شناسهٔ کاربر)' : undefined}
+                  onClick={() => setSort(current => nextSort(current, key))}
+                  className={`py-3 px-4 font-bold ${i < 2 ? 'text-right' : 'text-center'}`} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
