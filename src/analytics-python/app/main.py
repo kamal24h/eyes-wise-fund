@@ -14,6 +14,7 @@ from app.tsetmc.symbol_sync import TsetmcSymbolSynchronizer
 from app.tsetmc.live_market_poller import TsetmcLiveMarketPoller
 from app.ime import scheduler as ime_scheduler
 from app.codal.sync_worker import CodalSyncService
+from app.codal.monthly_sync import MonthlyActivitySync
 from app.api.fundamentals import router as fundamentals_router
 
 logging.basicConfig(
@@ -89,6 +90,7 @@ class AnalyticsOrchestrator:
         self.symbol_syncer = TsetmcSymbolSynchronizer(SQL_CONN_STR)
         # یک نمونه singleton از سرویس کدال؛ در lifespan بسته می‌شود
         self.codal_syncer = CodalSyncService(SQL_CONN_STR)
+        self.monthly_syncer = MonthlyActivitySync(SQL_CONN_STR, self.codal_syncer.http)
         self.ins_to_isin: dict[str, str] = {}
         self.live_poller = TsetmcLiveMarketPoller(self.redis, self.ins_to_isin)
         self._symbol_lock = asyncio.Lock()
@@ -165,6 +167,17 @@ class AnalyticsOrchestrator:
                 logger.info("بازار باز است؛ همگام‌سازی سنگین کدال به پس از پایان معاملات موکول شد.")
             await asyncio.sleep(6 * 3600)
 
+    async def monthly_scheduler_loop(self):
+        # Bulk is opt-in. Share the Codal client's throttling and cooldown with financial ingestion.
+        await asyncio.sleep(60)
+        while True:
+            if not is_tehran_market_hours():
+                try:
+                    await self.monthly_syncer.run()
+                except Exception:
+                    logger.exception('Scheduled Codal monthly sync could not start')
+            await asyncio.sleep(4 * 3600)
+
     async def close(self):
         try:
             await self.codal_syncer.close()
@@ -191,6 +204,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(ime_scheduler(), name="ime-sync-loop"),
         asyncio.create_task(orchestrator.codal_scheduler_loop(), name="codal-sync-loop"),
     ]
+    if os.getenv('CODAL_ENABLE_MONTHLY_BULK', '').lower() == 'true':
+        tasks.append(asyncio.create_task(orchestrator.monthly_scheduler_loop(), name='codal-monthly-loop'))
     logger.info("سرویس EyesWise Analytics با ۳ موتور هم‌زمان (نمادها، استریم زنده و کدال) فعال شد.")
 
     try:
