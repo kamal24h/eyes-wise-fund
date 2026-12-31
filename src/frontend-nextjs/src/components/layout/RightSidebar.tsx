@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   BarChart3,
   Boxes,
+  CalendarDays,
   CandlestickChart,
   ChevronDown,
   FileSpreadsheet,
@@ -55,6 +56,11 @@ const MENU_ITEMS: MenuItem[] = [
         title: 'گزارشات مالی',
         href: '/fundamental/financial-reports',
         icon: <FileSpreadsheet className="h-4 w-4" />,
+      },
+      {
+        title: 'گزارش‌های فعالیت ماهانه',
+        href: '/fundamental/monthly-reports',
+        icon: <CalendarDays className="h-4 w-4" />,
       },
     ],
   },
