@@ -75,7 +75,8 @@ class MonthlySyncTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pages_deduplication_and_distinct_revision(self):
         self.http.get_json.side_effect = [
-            {'Letters': [letter(), letter(150002, Title=letter()['Title'] + ' (اصلاحیه)')]},
+            {'Letters': [letter(), letter(150002, Title=letter()['Title'] + ' (اصلاحیه)',
+                                          PublishDateTime='۱۴۰۵/۰۸/۰۷ ۰۹:۰۰:۰۰')]},
             {'Letters': [letter(150002), letter(150003)]},
             {'Letters': [letter(150003)]},
         ]
@@ -86,6 +87,37 @@ class MonthlySyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.http.get_json.await_args.args[1]['LetterType'], 58)
         self.assertTrue(self.worker._save.call_args_list[0].args[1]['correction'])
         self.assertEqual(self.worker._save.call_args_list[1].args[2], 'source_only')
+
+    async def test_bulk_rotates_pages_and_downloads_one_month_across_symbols_first(self):
+        def report(trace, symbol, month, **kwargs):
+            return letter(trace, Symbol=symbol, Url=f'/Reports/Decision.aspx?id={trace}',
+                          Title=letter()['Title'].replace('۰۷/۳۰', f'{month}/۳۰'), **kwargs)
+
+        self.worker._symbols = Mock(return_value=[(42, 'فولاد'), (43, 'فملی'), (44, 'خودرو')])
+        letters = {
+            ('فولاد', 1): [report(150004, 'فولاد', '۰۶', PublishDateTime='۱۴۰۵/۰۹/۰۱'),
+                           report(150001, 'فولاد', '۰۸'), report(150007, 'فولاد', '۰۸')],
+            ('فملی', 1): [report(150005, 'فملی', '۰۷')],
+            ('خودرو', 1): [],
+            ('فولاد', 2): [report(150002, 'فولاد', '۰۸')],
+            ('فملی', 2): [report(150006, 'فملی', '۰۸')],
+        }
+        events = []
+
+        async def search(url, params):
+            key = params['Symbol'], params['PageNumber']
+            events.append(key)
+            return {'Letters': letters[key]}
+
+        async def download(url):
+            events.append(int(url.split('id=')[1]))
+            return LEGACY
+
+        self.http.get_json.side_effect = search
+        self.http.get_html.side_effect = download
+        self.assertTrue(await self.worker.run(pages=2))
+        self.assertEqual(events, list(letters) + [150007, 150006, 150002, 150005, 150004])
+        self.assertEqual(self.worker._save.call_count, 5)
 
     async def test_rate_limit_is_not_saved_as_source_only(self):
         self.http.get_json.return_value = {'Letters': [letter(150002)]}

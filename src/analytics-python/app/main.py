@@ -169,11 +169,18 @@ class AnalyticsOrchestrator:
 
     async def monthly_scheduler_loop(self):
         # Bulk is opt-in. Share the Codal client's throttling and cooldown with financial ingestion.
+        try:
+            pages = int(os.getenv('CODAL_MONTHLY_PAGES', '1'))
+            if not 1 <= pages <= 100:
+                raise ValueError
+        except ValueError:
+            logger.error('CODAL_MONTHLY_PAGES must be an integer from 1 to 100; monthly schedule disabled')
+            return
         await asyncio.sleep(60)
         while True:
             if not is_tehran_market_hours():
                 try:
-                    await self.monthly_syncer.run()
+                    await self.monthly_syncer.run(pages=pages)
                 except Exception:
                     logger.exception('Scheduled Codal monthly sync could not start')
             await asyncio.sleep(4 * 3600)

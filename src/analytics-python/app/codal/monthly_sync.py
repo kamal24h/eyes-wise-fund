@@ -1,7 +1,9 @@
 """Independent ingestion for Codal monthly activity reports (letter type 58)."""
 import argparse
 import asyncio
+from collections import defaultdict, deque
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime
 from html import unescape
 import json
@@ -75,6 +77,16 @@ def monthly_metadata(letter, ticker):
                 pdf=_source_link(letter.get("PdfUrl")))
 
 
+@dataclass
+class _SymbolScan:
+    symbol_id: int
+    ticker: str
+    existing: dict = field(default_factory=dict)
+    seen: set = field(default_factory=set)
+    candidates: list = field(default_factory=list)
+    stats: dict = field(default_factory=lambda: dict(tables=0, source_only=0, skipped=0, failed=0))
+
+
 class MonthlyActivitySync:
     def __init__(self, connection_string, http):
         self.connection_string = connection_string
@@ -112,60 +124,105 @@ class MonthlyActivitySync:
                 m['pdf'], status, payload, unit)
             db.commit()
 
-    async def sync_symbol(self, symbol_id, ticker, pages=1, retry_source_only=False):
-        existing = await asyncio.to_thread(self._existing, symbol_id)
-        seen = set()
-        stats = dict(tables=0, source_only=0, skipped=0, failed=0)
+    async def _scan_page(self, scan, page, retry_source_only):
+        if page == 1:
+            scan.existing = await asyncio.to_thread(self._existing, scan.symbol_id)
+        data = await self.http.get_json(f"{SEARCH_BASE}/v2/q", dict(
+            Symbol=normalize_text(scan.ticker), LetterType=58, PageNumber=page, search="true"))
+        letters = data['Letters']
+        if not letters:
+            return False
+        page_ids = {str(letter.get('TracingNo')) for letter in letters if letter.get('TracingNo')}
+        if not (page_ids - scan.seen):
+            return False
+        for letter in letters:
+            meta = monthly_metadata(letter, scan.ticker)
+            if not meta:
+                continue
+            trace = meta['trace']
+            prior = scan.existing.get(trace)
+            if trace in scan.seen or (prior and not (prior == 'source_only' and retry_source_only)):
+                scan.stats['skipped'] += 1
+            else:
+                scan.candidates.append(meta)
+            scan.seen.add(trace)
+        scan.seen.update(page_ids)
+        return True
+
+    async def _download(self, scan, meta):
+        try:
+            raw = await self.http.get_html(meta['url']) if meta['url'] else ""
+            tables, unit = parse_monthly_page(raw)
+            status = 'tables' if tables else 'source_only'
+            await asyncio.to_thread(self._save, scan.symbol_id, meta, status, tables, unit)
+            scan.stats[status] += 1
+        except CodalRateLimitError:
+            raise
+        except Exception:
+            scan.stats['failed'] += 1
+            logger.exception('Monthly report failed: ticker=%s tracing=%s', scan.ticker, meta['trace'])
+
+    async def _sync(self, scans, pages, retry_source_only, *, isolate_errors):
+        # Discover one search page per symbol per pass, before any HTML requests.
+        pending = scans
         for page in range(1, pages + 1):
-            data = await self.http.get_json(f"{SEARCH_BASE}/v2/q", dict(
-                Symbol=normalize_text(ticker), LetterType=58, PageNumber=page, search="true"))
-            letters = data['Letters']
-            if not letters:
+            if not pending:
                 break
-            page_ids = {str(letter.get('TracingNo')) for letter in letters if letter.get('TracingNo')}
-            if page_ids and page_ids <= seen:
-                break
-            seen.update(page_ids)
-            for letter in letters:
-                meta = monthly_metadata(letter, ticker)
-                if not meta:
-                    continue
-                prior = existing.get(meta['trace'])
-                if prior and not (prior == 'source_only' and retry_source_only):
-                    stats['skipped'] += 1
-                    continue
+            logger.info('Monthly search pass: page=%d symbols=%d', page, len(pending))
+            next_pass = []
+            for scan in pending:
                 try:
-                    raw = await self.http.get_html(meta['url']) if meta['url'] else ""
-                    tables, unit = parse_monthly_page(raw)
-                    status = 'tables' if tables else 'source_only'
-                    await asyncio.to_thread(self._save, symbol_id, meta, status, tables, unit)
-                    existing[meta['trace']] = status
-                    stats[status] += 1
+                    if await self._scan_page(scan, page, retry_source_only):
+                        next_pass.append(scan)
                 except CodalRateLimitError:
                     raise
                 except Exception:
-                    stats['failed'] += 1
-                    logger.exception('Monthly report failed: ticker=%s tracing=%s', ticker, meta['trace'])
-        logger.info('Monthly sync %s: %s', ticker, stats)
-        return stats
+                    if not isolate_errors:
+                        raise
+                    scan.stats['failed'] += 1
+                    logger.exception('Monthly search failed: ticker=%s page=%d', scan.ticker, page)
+            pending = next_pass
+
+        # A recently published correction can refer to an old month. Prioritize
+        # the Jalali reporting month, and rotate symbols within each month.
+        by_month = defaultdict(deque)
+        for scan in scans:
+            groups = defaultdict(deque)
+            for meta in sorted(scan.candidates, key=lambda m: (
+                    m['period'], m['published'] or datetime.min, int(m['trace'])), reverse=True):
+                groups[meta['period'][:7]].append(meta)
+            for month, reports in groups.items():
+                by_month[month].append((scan, reports))
+        for month in sorted(by_month, reverse=True):
+            queue = by_month[month]
+            logger.info('Monthly download pass: period=%s symbols=%d reports=%d',
+                        month, len(queue), sum(len(reports) for _, reports in queue))
+            while queue:
+                scan, reports = queue.popleft()
+                await self._download(scan, reports.popleft())
+                if reports:
+                    queue.append((scan, reports))
+
+        for scan in scans:
+            logger.info('Monthly sync %s: %s', scan.ticker, scan.stats)
+
+    async def sync_symbol(self, symbol_id, ticker, pages=1, retry_source_only=False):
+        scan = _SymbolScan(symbol_id, ticker)
+        await self._sync([scan], pages, retry_source_only, isolate_errors=False)
+        return scan.stats
 
     async def run(self, ticker=None, limit=None, pages=1, retry_source_only=False):
         symbols = await asyncio.to_thread(self._symbols, ticker, limit)
         if not symbols:
             logger.warning('No matching active symbol in SQL Server: %s', ticker or '(all)')
             return False
-        ok = True
-        for symbol_id, symbol in symbols:
-            try:
-                stats = await self.sync_symbol(symbol_id, symbol, pages, retry_source_only)
-                ok = ok and not stats['failed']
-            except CodalRateLimitError as exc:
-                logger.warning('Monthly sync stopped for Codal cooldown (%ds).', exc.wait_seconds)
-                return False
-            except Exception:
-                logger.exception('Monthly sync failed for %s', symbol)
-                ok = False
-        return ok
+        scans = [_SymbolScan(symbol_id, symbol) for symbol_id, symbol in symbols]
+        try:
+            await self._sync(scans, pages, retry_source_only, isolate_errors=True)
+        except CodalRateLimitError as exc:
+            logger.warning('Monthly sync stopped for Codal cooldown (%ds).', exc.wait_seconds)
+            return False
+        return all(not scan.stats['failed'] for scan in scans)
 
 
 async def _cli(args):
