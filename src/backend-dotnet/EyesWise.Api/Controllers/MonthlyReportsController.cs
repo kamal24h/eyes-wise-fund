@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EyesWise.Infrastructure.Persistence;
@@ -31,6 +32,8 @@ public sealed class MonthlyReportsController(EyesWiseDbContext db) : ControllerB
         [FromQuery, StringLength(7)] string? month,
         [FromQuery, Range(1, 10000)] int page = 1,
         [FromQuery, Range(1, 100)] int pageSize = 25,
+        [FromQuery] string? sort = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
         var query = db.Database.SqlQueryRaw<SummaryRow>("SELECT " + Columns + Source);
@@ -48,11 +51,31 @@ public sealed class MonthlyReportsController(EyesWiseDbContext db) : ControllerB
             query = query.Where(r => r.PeriodEnd.StartsWith(prefix));
         }
 
-        var results = await query.OrderByDescending(r => r.PeriodEnd)
-            .ThenByDescending(r => r.PublishedAt).ThenByDescending(r => r.TracingNo)
+        if ((sort is not null || direction is not null) &&
+            (sort is not ("ticker" or "title" or "periodEnd" or "publishedAt" or "status") ||
+                direction is not ("asc" or "desc")))
+            return BadRequest(new { message = "ستون یا جهت مرتب‌سازی نامعتبر است." });
+
+        bool descending = direction == "desc";
+        var ordered = sort switch
+        {
+            "ticker" => OrderBy(query, r => r.Ticker, descending),
+            "title" => OrderBy(query, r => r.Title, descending),
+            "periodEnd" => OrderBy(query, r => r.PeriodEnd, descending),
+            "publishedAt" => descending
+                ? query.OrderBy(r => r.PublishedAt == null).ThenByDescending(r => r.PublishedAt)
+                : query.OrderBy(r => r.PublishedAt == null).ThenBy(r => r.PublishedAt),
+            "status" => OrderBy(query, r => r.ExtractionStatus == "source_only", descending),
+            _ => query.OrderByDescending(r => r.PeriodEnd).ThenByDescending(r => r.PublishedAt),
+        };
+        var results = await ordered.ThenByDescending(r => r.TracingNo)
             .Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
         return Ok(new { items = results.Take(pageSize), page, pageSize, hasMore = results.Count > pageSize });
     }
+
+    private static IOrderedQueryable<SummaryRow> OrderBy<TKey>(
+        IQueryable<SummaryRow> query, Expression<Func<SummaryRow, TKey>> key, bool descending) =>
+        descending ? query.OrderByDescending(key) : query.OrderBy(key);
 
     [HttpGet("{tracingNo}")]
     public async Task<IActionResult> Detail(string tracingNo, CancellationToken ct)

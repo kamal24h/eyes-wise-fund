@@ -1,11 +1,22 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { asciiDigits, faDigits, fetchMonthly, monthlyPath, publishedLabel, type MonthlyReportPage } from '@/lib/monthly-reports';
+import { nextSort, type SortState } from '@/lib/table-sort';
+import { SortableTableHeader } from '@/components/fundamental/SortableTableHeader';
 
 export const metadata: Metadata = { title: 'گزارش‌های فعالیت ماهانه | آیزوایزفاند' };
 export const dynamic = 'force-dynamic';
 
-type Filters = { search?: string | string[]; month?: string | string[]; page?: string | string[] };
+type QueryValue = string | string[];
+type Filters = Partial<Record<'search' | 'month' | 'page' | 'sort' | 'direction', QueryValue>>;
+const columns = [
+  { key: 'ticker', label: 'نماد / شرکت' },
+  { key: 'title', label: 'گزارش' },
+  { key: 'periodEnd', label: 'پایان دوره' },
+  { key: 'publishedAt', label: 'تاریخ انتشار' },
+  { key: 'status', label: 'وضعیت داده' },
+] as const;
+type MonthlyColumn = typeof columns[number]['key'];
 const field = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim() || '';
 const panel = 'rounded-xl border border-slate-800 bg-slate-900 p-4';
 const input = 'mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100';
@@ -16,11 +27,18 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
   const month = asciiDigits(field(filters.month)).replace(/-/g, '/').replace(/\/(\d)$/, '/0$1');
   const requested = Number(asciiDigits(field(filters.page)));
   const page = Number.isInteger(requested) && requested > 0 && requested <= 10000 ? requested : 1;
-  const query = new URLSearchParams();
-  if (search) query.set('search', search);
-  if (month) query.set('month', month);
-  const suffix = (p: number) => {
-    const params = new URLSearchParams(query);
+  const column = columns.find(({ key }) => key === field(filters.sort));
+  const direction = field(filters.direction);
+  const sort: SortState<MonthlyColumn> = column && (direction === 'asc' || direction === 'desc')
+    ? { key: column.key, direction } : null;
+  const suffix = (p: number, order = sort) => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (month) params.set('month', month);
+    if (order) {
+      params.set('sort', order.key);
+      params.set('direction', order.direction);
+    }
     if (p > 1) params.set('page', String(p));
     return params.size ? `?${params}` : '';
   };
@@ -39,6 +57,10 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
         <p className="mt-2 text-sm leading-7 text-slate-400">اطلاعیه‌های ماهانهٔ شرکت‌ها در کدال و جداول فعالیت آن‌ها؛ جدا از صورت‌های مالی دوره‌ای.</p>
       </header>
       <form action={monthlyPath} className={`${panel} grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end`}>
+        {sort && <>
+          <input type="hidden" name="sort" value={sort.key} />
+          <input type="hidden" name="direction" value={sort.direction} />
+        </>}
         <label className="text-sm text-slate-300">نماد یا نام شرکت
           <input name="search" maxLength={100} defaultValue={search} placeholder="مثلاً فولاد" className={input} />
         </label>
@@ -47,7 +69,7 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
         </label>
         <div className="flex items-center gap-3">
           <button className="min-h-11 rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-slate-950 hover:bg-emerald-400">جست‌وجو</button>
-          {(search || month) && <Link href={monthlyPath} className="px-2 text-sm text-slate-300 hover:text-white">پاک‌کردن</Link>}
+          {(search || month) && <Link href={sort ? `${monthlyPath}?${new URLSearchParams({ sort: sort.key, direction: sort.direction })}` : monthlyPath} className="px-2 text-sm text-slate-300 hover:text-white">پاک‌کردن</Link>}
         </div>
       </form>
       {invalidMonth ? <p role="alert" className={`${panel} text-amber-200`}>ماه شمسی را به شکل ۱۴۰۵/۰۷ وارد کنید.</p>
@@ -56,7 +78,10 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
         : <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
           <table className="w-full min-w-[36rem] text-right text-sm">
             <thead className="bg-slate-950 text-slate-300"><tr>
-              {['نماد / شرکت', 'گزارش', 'پایان دوره', 'تاریخ انتشار', 'وضعیت داده'].map(title => <th key={title} scope="col" className="px-4 py-3">{title}</th>)}
+              {columns.map(({ key, label }) => <SortableTableHeader key={key} label={label}
+                direction={sort?.key === key ? sort.direction : undefined}
+                href={`${monthlyPath}${suffix(1, nextSort(sort, key))}`} className="px-4 py-3"
+              />)}
             </tr></thead>
             <tbody className="divide-y divide-slate-800">
               {data.items.map(report => <tr key={report.tracingNo} className="hover:bg-slate-800/50">

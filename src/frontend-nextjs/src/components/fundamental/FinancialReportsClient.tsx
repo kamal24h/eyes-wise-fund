@@ -5,6 +5,24 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Clock, FileText, Search, X } from 'lucide-react';
 import { FinancialReportItem } from '@/types/fundamental';
+import { nextSort, type SortState } from '@/lib/table-sort';
+import { SortableTableHeader } from './SortableTableHeader';
+
+const text = new Intl.Collator('fa', { numeric: true });
+const financialColumns = {
+  ticker: { label: 'نماد', compare: (a, b) => text.compare(a.ticker, b.ticker) || text.compare(a.companyName, b.companyName) },
+  period: { label: 'سال مالی / دوره', compare: (a, b) => a.fiscalYear - b.fiscalYear || a.periodMonths - b.periodMonths },
+  audit: { label: 'وضعیت', compare: (a, b) => Number(b.isAudited) - Number(a.isAudited) },
+  revenue: { label: 'درآمد عملیاتی (میلیون ریال)', compare: (a, b) => a.revenue - b.revenue },
+  netProfit: { label: 'سود خالص (میلیون ریال)', compare: (a, b) => a.netProfit - b.netProfit },
+  eps: { label: 'EPS (ریال)', compare: (a, b) => a.eps - b.eps },
+  margin: { label: 'حاشیه سود', compare: (a, b) => a.netProfitMargin - b.netProfitMargin },
+  roe: { label: 'ROE', compare: (a, b) => a.roe - b.roe },
+  details: { label: 'جزئیات', compare: (a, b) => a.id - b.id },
+} satisfies Record<string, { label: string; compare: (a: FinancialReportItem, b: FinancialReportItem) => number }>;
+
+type FinancialColumn = keyof typeof financialColumns;
+const columnKeys = Object.keys(financialColumns) as FinancialColumn[];
 
 export function FinancialReportsClient({
   initialReports,
@@ -15,9 +33,10 @@ export function FinancialReportsClient({
   const [periodFilter, setPeriodFilter] = useState<number | 'ALL'>('ALL');
   const [auditedOnly, setAuditedOnly] = useState(false);
   const [selectedReport, setSelectedReport] = useState<FinancialReportItem | null>(null);
+  const [sort, setSort] = useState<SortState<FinancialColumn>>(null);
 
   const filteredReports = useMemo(() => {
-    return initialReports.filter((item) => {
+    const rows = initialReports.filter((item) => {
       const matchesSearch =
         !search.trim() ||
         item.ticker.includes(search.trim()) ||
@@ -30,7 +49,11 @@ export function FinancialReportsClient({
 
       return matchesSearch && matchesPeriod && matchesAudit;
     });
-  }, [initialReports, search, periodFilter, auditedOnly]);
+    if (!sort) return rows;
+    const { compare } = financialColumns[sort.key];
+    const sign = sort.direction === 'asc' ? 1 : -1;
+    return rows.sort((a, b) => sign * compare(a, b));
+  }, [initialReports, search, periodFilter, auditedOnly, sort]);
 
   return (
     <div className="space-y-6">
@@ -89,21 +112,19 @@ export function FinancialReportsClient({
         <table className="w-full text-right text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
-              <th className="px-4 py-3.5 font-semibold">نماد</th>
-              <th className="px-4 py-3.5 font-semibold">سال مالی / دوره</th>
-              <th className="px-4 py-3.5 font-semibold">وضعیت</th>
-              <th className="px-4 py-3.5 font-semibold">درآمد عملیاتی (میلیون ریال)</th>
-              <th className="px-4 py-3.5 font-semibold">سود خالص (میلیون ریال)</th>
-              <th className="px-4 py-3.5 font-semibold">EPS (ریال)</th>
-              <th className="px-4 py-3.5 font-semibold">حاشیه سود</th>
-              <th className="px-4 py-3.5 font-semibold">ROE</th>
-              <th className="px-4 py-3.5 text-center font-semibold">جزئیات</th>
+              {columnKeys.map(key => <SortableTableHeader key={key}
+                label={financialColumns[key].label}
+                sortLabel={key === 'details' ? 'جزئیات (شناسهٔ گزارش)' : undefined}
+                direction={sort?.key === key ? sort.direction : undefined}
+                onClick={() => setSort(current => nextSort(current, key))}
+                className={`px-4 py-3.5 font-semibold${key === 'details' ? ' text-center' : ''}`}
+              />)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
             {filteredReports.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-10 text-center text-slate-500">
+                <td colSpan={columnKeys.length} className="py-10 text-center text-slate-500">
                   گزارش مالی منطبق با فیلترهای انتخابی یافت نشد.
                 </td>
               </tr>

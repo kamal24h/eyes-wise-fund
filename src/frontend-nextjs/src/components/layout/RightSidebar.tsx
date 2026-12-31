@@ -36,6 +36,22 @@ interface MenuItem {
 
 const MENU_ITEMS: MenuItem[] = [
   {
+    title: 'تحلیل بنیادی',
+    icon: <PieChart className="h-5 w-5" />,
+    children: [
+      {
+        title: 'گزارش‌های مالی',
+        href: '/fundamental/financial-reports',
+        icon: <FileSpreadsheet className="h-4 w-4" />,
+      },
+      {
+        title: 'گزارش‌های ماهانه',
+        href: '/fundamental/monthly-reports',
+        icon: <CalendarDays className="h-4 w-4" />,
+      },
+    ],
+  },
+  {
     title: 'اطلاعات بازار',
     icon: <BarChart3 className="h-5 w-5" />,
     children: [
@@ -47,22 +63,6 @@ const MENU_ITEMS: MenuItem[] = [
     title: 'تحلیل تکنیکال',
     href: '/technical',
     icon: <CandlestickChart className="h-5 w-5" />,
-  },
-  {
-    title: 'تحلیل بنیادی',
-    icon: <PieChart className="h-5 w-5" />,
-    children: [
-      {
-        title: 'گزارشات مالی',
-        href: '/fundamental/financial-reports',
-        icon: <FileSpreadsheet className="h-4 w-4" />,
-      },
-      {
-        title: 'گزارش‌های فعالیت ماهانه',
-        href: '/fundamental/monthly-reports',
-        icon: <CalendarDays className="h-4 w-4" />,
-      },
-    ],
   },
   {
     title: 'کامودیتی',
